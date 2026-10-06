@@ -1,5 +1,5 @@
-import { Lab } from "@/components/lab";
+import { AppShell } from "@/components/app-shell";
 
 export default function Page() {
-  return <Lab />;
+  return <AppShell />;
 }

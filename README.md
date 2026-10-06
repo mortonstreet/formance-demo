@@ -4,16 +4,21 @@ An interactive sales-engineering demo that shows what a fintech's financial infr
 
 Every button writes **real double-entry transactions**: money moves between customer wallets, simulated payment providers, a simulated Base Sepolia testnet and a platform treasury. The ledger proves where every cent is, reconciliation catches what breaks, and every fix is a new auditable transaction.
 
-## What you can do in the demo
+## Views
 
-| Tab | What it proves |
-|---|---|
-| **Wallets** | Create customers, deposit (Stripe / ACH / testnet), send P2P, convert USD↔USDC↔EUR, withdraw to bank or testnet, card authorize → settle / void / refund, charge fees. Overdrafts are rejected with `INSUFFICIENT_FUND`. |
-| **Ledger** | Every account and balance, the immutable transaction log, Numscript and the raw `POST /v2/{ledger}/transactions` body for each tx, the hash-chained log, revert-as-new-transaction, and a live trial balance (Σ per asset = 0). |
-| **Reconciliation** | One click breaks something: provider settles short, webhook lost, webhook duplicated (blocked by idempotency), testnet transfer dropped. Investigate the exception and resolve it with a new transaction. Add connectors (Wise, Adyen, Solana Devnet) and see the same model absorb them. |
-| **P1 playbooks** | The 8 target accounts (Toku, Custodia, MoonPay, Rail, M0, KOHO, Reap, Crypto Finance) as step-by-step money flows with business invariants (e.g. reserve backing = token supply). |
-| **Build vs buy** | Editable, clearly illustrative team-cost model. |
-| **Architecture** | Without vs. with Formance, plus an honest table of what is real vs simulated. |
+Left sidebar, grouped by layer:
+
+| Group | View | Contents |
+|---|---|---|
+| Application | Overview | Totals, balances by asset (customers / platform / in-flight / external), recent requests and transactions |
+| | Customers | Multi-select customer table with live balances; run deposit, withdraw, transfer, convert, card auth or fee for all selected customers. Requests table shows each request pending → posted / rejected with tx ids and latency |
+| | Payments | Card authorizations (settle / void / refund) and provider transfers with testnet confirmations |
+| Formance | Ledger | Transactions (expand for postings, Numscript, metadata, revert), accounts, hash-chained logs, Σ per asset |
+| | Reconciliation | Ledger vs provider exceptions, failure injection, resolve via new transactions |
+| | Connectors | Providers with record / exception counts; enable more |
+| Flows | Playbooks | P1 account flows executed step by step with invariant checks |
+
+UI: Next.js 16, Tailwind v4, shadcn/ui (sidebar, table, select, dropdown-menu, tabs), lucide icons, light theme.
 
 ## How it works
 
@@ -28,8 +33,8 @@ Browser (Next.js on Vercel)
   └─ /api/formance     server-side bridge to a real Formance stack (optional)
 ```
 
-- **No credentials needed.** By default the built-in engine runs in the browser with the same rules Formance enforces, and state persists in localStorage. **Reset demo** reseeds.
-- **Live Formance mode.** Set the env vars below and a **Connect live Formance** button appears. Each reset creates a fresh ledger (`demo-xxxx`) on your stack, and every transaction is committed to Formance first. The Formance transaction id is shown next to each local tx. Credentials stay server-side.
+- **No credentials needed.** By default the built-in engine runs in the browser with the same rules Formance enforces, and state persists in localStorage. **Reset data** (engine menu) reseeds.
+- **Live Formance mode.** Set the env vars below and select **Formance stack** in the engine menu (sidebar footer). Each reset creates a fresh ledger (`demo-xxxx`) on your stack, and every transaction is committed to Formance first. The Formance transaction id is shown next to each local tx. Credentials stay server-side.
 
 ```env
 FORMANCE_STACK_URL=https://<org>-<stack>.<region>.formance.cloud   # or http://localhost:8080
@@ -52,15 +57,6 @@ npm run dev
 ## Deploy
 
 Vercel project root directory: `frontend/`. See `docs/DEPLOYMENT.md`.
-
-## Suggested demo script (5 minutes)
-
-1. **Wallets**: Alice deposits $1,000 via Stripe → watch the posting land live. Convert $500 USD → USDC (3 postings, 2 assets, atomic). Withdraw 250 USDC to Base Sepolia and watch confirmations tick.
-2. Try to charge Bob a $1,000,000 fee → the ledger refuses (`INSUFFICIENT_FUND`).
-3. **Ledger**: open a tx → Numscript / API request tabs. Point at Σ = 0 and the hash chain.
-4. **Reconciliation**: "Provider settles short" → investigate → absorb as processing fee. "Webhook delivered twice" → double credit prevented. "Testnet transfer dropped" → revert.
-5. **P1 playbooks**: run the prospect's flow with mismatch on, then close it in Reconciliation.
-6. **Build vs buy**: adjust the team with the prospect.
 
 ## Disclaimer
 

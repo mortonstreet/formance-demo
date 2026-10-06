@@ -3,14 +3,16 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Sim, initialState, type SimState } from "@/lib/sim";
 
-const KEY = "formance-lab:v1";
+const KEY = "formance-lab:v2";
 
 function load(): SimState | null {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return null;
     const s = JSON.parse(raw) as SimState;
-    return s.version === 1 ? s : null;
+    if (s.version !== 2) return null;
+    for (const r of s.requests) if (r.status === "pending") Object.assign(r, { status: "rejected", error: "Interrupted by page reload" });
+    return s;
   } catch {
     return null;
   }

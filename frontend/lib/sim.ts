@@ -85,8 +85,26 @@ export type Activity = {
   txIds?: number[];
 };
 
+export type Request = {
+  id: string;
+  at: string;
+  customerId?: string;
+  customer: string;
+  op: string;
+  amount?: number;
+  asset?: string;
+  rail?: string;
+  status: "pending" | "posted" | "rejected";
+  txIds: number[];
+  error?: string;
+  ms?: number;
+};
+
+export type RequestSpec = { customerId?: string; op: string; amount?: number; asset?: string; rail?: string; run: () => Promise<unknown> };
+
 export type SimState = {
-  version: 1;
+  version: 2;
+  requests: Request[];
   ledger: L.LedgerState;
   users: User[];
   providers: Provider[];
@@ -129,7 +147,8 @@ export const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").r
 
 export function initialState(): SimState {
   return {
-    version: 1,
+    version: 2,
+    requests: [],
     ledger: L.emptyLedger("local"),
     users: [],
     providers: PROVIDER_CATALOG.map((p) => ({ ...p })),
@@ -238,6 +257,51 @@ export class Sim {
     } finally {
       this.emit();
     }
+  }
+
+  /**
+   * Submit requests through the API-like queue: rows appear as pending immediately,
+   * then each is processed in order and resolves to posted (with tx ids) or rejected.
+   */
+  async submit(specs: RequestSpec[]) {
+    const rows = specs.map((sp) => {
+      const user = this.s.users.find((u) => u.id === sp.customerId);
+      const r: Request = {
+        id: `req_${hex(6)}`,
+        at: new Date().toISOString(),
+        customerId: sp.customerId,
+        customer: user?.name ?? "platform",
+        op: sp.op,
+        amount: sp.amount,
+        asset: sp.asset,
+        rail: sp.rail,
+        status: "pending",
+        txIds: [],
+      };
+      this.s.requests.unshift(r);
+      return r;
+    });
+    this.s.requests = this.s.requests.slice(0, 300);
+    this.emit();
+    for (let i = 0; i < specs.length; i++) {
+      const r = rows[i];
+      const started = performance.now();
+      await new Promise((res) => setTimeout(res, 350 + Math.random() * 450));
+      const before = this.s.ledger.txs.length;
+      try {
+        await specs[i].run();
+        r.status = "posted";
+      } catch (e) {
+        const err = e as L.LedgerError;
+        r.status = "rejected";
+        r.error = err.code ? `${err.code}: ${err.message}` : String(err.message ?? e);
+      }
+      r.txIds = this.s.ledger.txs.slice(before).map((t) => t.id);
+      r.ms = Math.round(performance.now() - started);
+      this.reconcile();
+      this.emit();
+    }
+    return rows;
   }
 
   /* ---------- seed ---------- */

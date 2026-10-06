@@ -27,7 +27,7 @@ Never prefix these with `NEXT_PUBLIC_`.
 2. Create a sandbox stack: `fctl stack create demo`
 3. Create an OAuth client with ledger write scope: `fctl auth clients create formance-lab` and add a secret
 4. Put the stack URL + client id/secret into Vercel env, then redeploy
-5. Open the app → **Connect live Formance**
+5. Open the app → engine menu (sidebar footer) → **Formance stack**
 
 ## Self-hosting Formance
 
