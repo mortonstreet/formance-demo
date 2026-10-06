@@ -1,0 +1,10 @@
+node_modules/
+.next/
+.env
+.venv/
+__pycache__/
+*.pyc
+.formance-local/
+.DS_Store
+.vercel
+.env*.local
