@@ -56,14 +56,14 @@ export const PLAYBOOKS: Playbook[] = [
       const share = Math.floor(usdc / 3);
       return [
         { title: "Employer wires payroll funding", detail: "Bank wire lands in Toku's omnibus account", postings: [p("world", `${ns}:banks:omnibus`, a, USD)], external: { provider: "Employer bank (wire)", kind: "wire-in", asset: USD, amount: a } },
-        { title: "Attribute funds to employer sub-ledger", detail: "Omnibus cash becomes employer-specific funds", postings: [p(`${ns}:banks:omnibus`, `${ns}:employers:acme:available`, a, USD)] },
+        { title: "Attribute funds to employer sub-ledger", detail: "Omnibus cash becomes employer-specific funds", postings: [p(`${ns}:banks:omnibus`, `${ns}:employers:linear:available`, a, USD)] },
         { title: "Treasury holds USDC liquidity", detail: "USDC minted via issuer into Toku treasury", postings: [p("world", `${ns}:treasury:usdc`, usdc, USDC)], external: { provider: "USDC issuer", kind: "mint", asset: USDC, amount: usdc } },
         {
           title: "Atomic payroll run: USD → USDC × 3 employees + fee",
           detail: "6 postings, 2 assets. Either every employee is paid or nobody is.",
           postings: [
-            p(`${ns}:employers:acme:available`, `${ns}:fx:usd`, net, USD),
-            p(`${ns}:employers:acme:available`, `${ns}:revenue:fees`, fee, USD),
+            p(`${ns}:employers:linear:available`, `${ns}:fx:usd`, net, USD),
+            p(`${ns}:employers:linear:available`, `${ns}:revenue:fees`, fee, USD),
             p(`${ns}:treasury:usdc`, `${ns}:employees:001:usdc`, share, USDC),
             p(`${ns}:treasury:usdc`, `${ns}:employees:002:usdc`, share, USDC),
             p(`${ns}:treasury:usdc`, `${ns}:employees:003:usdc`, usdc - 2 * share, USDC),
@@ -73,7 +73,7 @@ export const PLAYBOOKS: Playbook[] = [
       ];
     },
     invariants: (l, ns) => {
-      const left = balanceOf(l, `${ns}:employers:acme:available`, USD);
+      const left = balanceOf(l, `${ns}:employers:linear:available`, USD);
       return [{ label: "Employer funds fully disbursed", ok: left === 0, detail: `remaining ${formatAmount(left, USD)}` }];
     },
   },
@@ -97,13 +97,13 @@ export const PLAYBOOKS: Playbook[] = [
         {
           title: "Mint Avit 1:1 against earmarked reserve",
           detail: "Issuance and reserve earmark happen in one atomic transaction",
-          postings: [p(`${ns}:reserve:cash`, `${ns}:reserve:avit-backing`, a, USD), p("world", `${ns}:holders:acme:avit`, a, AVIT)],
+          postings: [p(`${ns}:reserve:cash`, `${ns}:reserve:avit-backing`, a, USD), p("world", `${ns}:holders:anchorage-digital:avit`, a, AVIT)],
           external: { provider: "Hazel Network", kind: "mint", asset: AVIT, amount: a },
         },
         {
           title: "Redeem 25%: burn tokens, release reserve",
           detail: "Burn and wire-out are atomic: supply and backing never drift",
-          postings: [p(`${ns}:holders:acme:avit`, "world", redeem, AVIT), p(`${ns}:reserve:avit-backing`, "world", redeem, USD)],
+          postings: [p(`${ns}:holders:anchorage-digital:avit`, "world", redeem, AVIT), p(`${ns}:reserve:avit-backing`, "world", redeem, USD)],
           external: { provider: "Bank core", kind: "wire-out", asset: USD, amount: redeem },
         },
       ];
@@ -132,13 +132,13 @@ export const PLAYBOOKS: Playbook[] = [
       const out = (a - fee) * 10 ** 4;
       return [
         { title: "Liquidity pool funded", detail: "Stablecoin inventory available for swaps", postings: [p("world", `${ns}:liquidity:usdc`, out * 2, USDC)] },
-        { title: "Client onramps USD", detail: "ACH pull from the enterprise client", postings: [p("world", `${ns}:clients:acme:usd`, a, USD)], external: { provider: "Onramp bank (ACH)", kind: "pay-in", asset: USD, amount: a } },
+        { title: "Client onramps USD", detail: "ACH pull from the enterprise client", postings: [p("world", `${ns}:clients:shopify:usd`, a, USD)], external: { provider: "Onramp bank (ACH)", kind: "pay-in", asset: USD, amount: a } },
         {
           title: "Swap USD → USDC with 1% fee",
           detail: "Same client, two assets, one atomic state change",
-          postings: [p(`${ns}:clients:acme:usd`, `${ns}:fx:usd`, a - fee, USD), p(`${ns}:clients:acme:usd`, `${ns}:revenue:fees`, fee, USD), p(`${ns}:liquidity:usdc`, `${ns}:clients:acme:usdc`, out, USDC)],
+          postings: [p(`${ns}:clients:shopify:usd`, `${ns}:fx:usd`, a - fee, USD), p(`${ns}:clients:shopify:usd`, `${ns}:revenue:fees`, fee, USD), p(`${ns}:liquidity:usdc`, `${ns}:clients:shopify:usdc`, out, USDC)],
         },
-        { title: "Payout to beneficiary wallet", detail: "USDC leaves via the acquired payout rail", postings: [p(`${ns}:clients:acme:usdc`, "world", out, USDC)], external: { provider: "Payout rail (Polygon)", kind: "payout", asset: USDC, amount: out } },
+        { title: "Payout to beneficiary wallet", detail: "USDC leaves via the acquired payout rail", postings: [p(`${ns}:clients:shopify:usdc`, "world", out, USDC)], external: { provider: "Payout rail (Polygon)", kind: "payout", asset: USDC, amount: out } },
       ];
     },
   },
@@ -161,10 +161,10 @@ export const PLAYBOOKS: Playbook[] = [
       const mxn = Math.round(((a - fee) / 100) * 18.2 * 100);
       return [
         { title: "MXN liquidity at local partner", detail: "Pre-funded local payout account", postings: [p("world", `${ns}:liquidity:mxn`, mxn * 2, MXN), p("world", `${ns}:liquidity:rlusd`, rl * 2, RLUSD)] },
-        { title: "Client funds in USD", detail: "Fedwire into Rail's client account", postings: [p("world", `${ns}:clients:globex:usd`, a, USD)], external: { provider: "US bank (Fedwire)", kind: "wire-in", asset: USD, amount: a } },
-        { title: "Convert USD → RLUSD", detail: "Tokenize into Ripple USD", postings: [p(`${ns}:clients:globex:usd`, `${ns}:fx:usd`, a - fee, USD), p(`${ns}:clients:globex:usd`, `${ns}:revenue:fx`, fee, USD), p(`${ns}:liquidity:rlusd`, `${ns}:clients:globex:rlusd`, rl, RLUSD)] },
-        { title: "RLUSD → MXN for beneficiary", detail: "Cross-asset leg settled atomically", postings: [p(`${ns}:clients:globex:rlusd`, `${ns}:fx:rlusd`, rl, RLUSD), p(`${ns}:liquidity:mxn`, `${ns}:beneficiaries:mx-supplier:mxn`, mxn, MXN)] },
-        { title: "Local payout via SPEI", detail: "Pesos leave to the supplier's Mexican bank", postings: [p(`${ns}:beneficiaries:mx-supplier:mxn`, "world", mxn, MXN)], external: { provider: "SPEI (Mexico)", kind: "payout", asset: MXN, amount: mxn } },
+        { title: "Client funds in USD", detail: "Fedwire into Rail's client account", postings: [p("world", `${ns}:clients:flexport:usd`, a, USD)], external: { provider: "US bank (Fedwire)", kind: "wire-in", asset: USD, amount: a } },
+        { title: "Convert USD → RLUSD", detail: "Tokenize into Ripple USD", postings: [p(`${ns}:clients:flexport:usd`, `${ns}:fx:usd`, a - fee, USD), p(`${ns}:clients:flexport:usd`, `${ns}:revenue:fx`, fee, USD), p(`${ns}:liquidity:rlusd`, `${ns}:clients:flexport:rlusd`, rl, RLUSD)] },
+        { title: "RLUSD → MXN for beneficiary", detail: "Cross-asset leg settled atomically", postings: [p(`${ns}:clients:flexport:rlusd`, `${ns}:fx:rlusd`, rl, RLUSD), p(`${ns}:liquidity:mxn`, `${ns}:beneficiaries:grupo-bimbo:mxn`, mxn, MXN)] },
+        { title: "Local payout via SPEI", detail: "Pesos leave to the supplier's Mexican bank", postings: [p(`${ns}:beneficiaries:grupo-bimbo:mxn`, "world", mxn, MXN)], external: { provider: "SPEI (Mexico)", kind: "payout", asset: MXN, amount: mxn } },
       ];
     },
   },
@@ -243,9 +243,9 @@ export const PLAYBOOKS: Playbook[] = [
       const spend = toMinor(480, USD);
       return [
         { title: "USD settlement liquidity", detail: "Pre-funded account for Visa settlement", postings: [p("world", `${ns}:liquidity:usd`, toMinor(100_000, USD), USD)] },
-        { title: "Corporate client funds program in USDC", detail: "On-chain deposit to the card program", postings: [p("world", `${ns}:programs:acme:usdc`, a, USDC)], external: { provider: "Ethereum (on-chain)", kind: "deposit", asset: USDC, amount: a } },
-        { title: "Card auth $480: USDC drawn, USD hold placed", detail: "Cross-asset authorization in one transaction", postings: [p(`${ns}:programs:acme:usdc`, `${ns}:fx:usdc`, spend * 10 ** 4, USDC), p(`${ns}:liquidity:usd`, `${ns}:cardholders:acme-007:holds`, spend, USD)], external: { provider: "Visa", kind: "authorization", asset: USD, amount: spend } },
-        { title: "Visa clearing", detail: "Hold becomes network payable", postings: [p(`${ns}:cardholders:acme-007:holds`, `${ns}:networks:visa:payable`, spend, USD)] },
+        { title: "Corporate client funds program in USDC", detail: "On-chain deposit to the card program", postings: [p("world", `${ns}:programs:canva:usdc`, a, USDC)], external: { provider: "Ethereum (on-chain)", kind: "deposit", asset: USDC, amount: a } },
+        { title: "Card auth $480: USDC drawn, USD hold placed", detail: "Cross-asset authorization in one transaction", postings: [p(`${ns}:programs:canva:usdc`, `${ns}:fx:usdc`, spend * 10 ** 4, USDC), p(`${ns}:liquidity:usd`, `${ns}:cardholders:anchorage-digital-007:holds`, spend, USD)], external: { provider: "Visa", kind: "authorization", asset: USD, amount: spend } },
+        { title: "Visa clearing", detail: "Hold becomes network payable", postings: [p(`${ns}:cardholders:anchorage-digital-007:holds`, `${ns}:networks:visa:payable`, spend, USD)] },
         { title: "Net settlement wire to Visa", detail: "Payable leaves the books", postings: [p(`${ns}:networks:visa:payable`, "world", spend, USD)], external: { provider: "Visa settlement", kind: "wire-out", asset: USD, amount: spend } },
       ];
     },
@@ -269,14 +269,14 @@ export const PLAYBOOKS: Playbook[] = [
       const btc = Math.round(((a - fee) / 100 / btcPrice) * 1e8);
       return [
         { title: "Desk BTC inventory", detail: "House inventory available to fill client orders", postings: [p("world", `${ns}:house:inventory:btc`, btc * 2, BTC)] },
-        { title: "Client wires CHF", detail: "SIC payment into the client's fiat account", postings: [p("world", `${ns}:clients:fund-a:chf`, a, CHF)], external: { provider: "SIC (Swiss bank)", kind: "wire-in", asset: CHF, amount: a } },
-        { title: "Buy BTC: CHF ↔ BTC delivery vs payment", detail: "Both legs + fee in one atomic transaction", postings: [p(`${ns}:clients:fund-a:chf`, `${ns}:house:chf`, a - fee, CHF), p(`${ns}:clients:fund-a:chf`, `${ns}:revenue:trading`, fee, CHF), p(`${ns}:house:inventory:btc`, `${ns}:clients:fund-a:btc`, btc, BTC)] },
-        { title: "Segregate to client cold custody", detail: "Client BTC moved to a segregated custody account", postings: [p(`${ns}:clients:fund-a:btc`, `${ns}:custody:cold:fund-a`, btc, BTC)], external: { provider: "Custodian", kind: "custody-transfer", asset: BTC, amount: btc } },
+        { title: "Client wires CHF", detail: "SIC payment into the client's fiat account", postings: [p("world", `${ns}:clients:sygnum-bank:chf`, a, CHF)], external: { provider: "SIC (Swiss bank)", kind: "wire-in", asset: CHF, amount: a } },
+        { title: "Buy BTC: CHF ↔ BTC delivery vs payment", detail: "Both legs + fee in one atomic transaction", postings: [p(`${ns}:clients:sygnum-bank:chf`, `${ns}:house:chf`, a - fee, CHF), p(`${ns}:clients:sygnum-bank:chf`, `${ns}:revenue:trading`, fee, CHF), p(`${ns}:house:inventory:btc`, `${ns}:clients:sygnum-bank:btc`, btc, BTC)] },
+        { title: "Segregate to client cold custody", detail: "Client BTC moved to a segregated custody account", postings: [p(`${ns}:clients:sygnum-bank:btc`, `${ns}:custody:cold:sygnum-bank`, btc, BTC)], external: { provider: "Custodian", kind: "custody-transfer", asset: BTC, amount: btc } },
       ];
     },
     invariants: (l, ns) => [
-      { label: "Client fiat fully deployed", ok: balanceOf(l, `${ns}:clients:fund-a:chf`, CHF) === 0, detail: "no residual CHF in client account" },
-      { label: "Client BTC segregated", ok: balanceOf(l, `${ns}:clients:fund-a:btc`, BTC) === 0, detail: `${formatAmount(balanceOf(l, `${ns}:custody:cold:fund-a`, BTC), BTC)} in cold custody` },
+      { label: "Client fiat fully deployed", ok: balanceOf(l, `${ns}:clients:sygnum-bank:chf`, CHF) === 0, detail: "no residual CHF in client account" },
+      { label: "Client BTC segregated", ok: balanceOf(l, `${ns}:clients:sygnum-bank:btc`, BTC) === 0, detail: `${formatAmount(balanceOf(l, `${ns}:custody:cold:sygnum-bank`, BTC), BTC)} in cold custody` },
     ],
   },
 ];

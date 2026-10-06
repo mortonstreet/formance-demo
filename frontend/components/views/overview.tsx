@@ -61,7 +61,7 @@ export function Overview({ sim }: { sim: Sim }) {
               <TableHead className="text-right">Customers</TableHead>
               <TableHead className="text-right">Platform</TableHead>
               <TableHead className="text-right">In flight</TableHead>
-              <TableHead className="text-right">Playbook accounts</TableHead>
+              <TableHead className="text-right">Workflow accounts</TableHead>
               <TableHead className="pr-4 text-right">External (@world)</TableHead>
             </TableRow>
           </TableHeader>

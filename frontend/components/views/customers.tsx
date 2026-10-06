@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Loader2, Play, Plus } from "lucide-react";
+import { NewCustomerSheet } from "./new-customer";
 import { balanceOf, code, toMinor } from "@/lib/ledger";
 import { Sim, acct, WALLET_ASSETS, USD, type RequestSpec } from "@/lib/sim";
 import { Button } from "@/components/ui/button";
@@ -42,7 +43,7 @@ export function Customers({ sim }: { sim: Sim }) {
   const [recipient, setRecipient] = useState(users[1]?.id ?? "");
   const [merchant, setMerchant] = useState("Northwind Coffee");
   const [amount, setAmount] = useState("1000");
-  const [newName, setNewName] = useState("");
+  const [onboarding, setOnboarding] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const usesRail = op === "deposit" || op === "withdraw";
@@ -76,25 +77,14 @@ export function Customers({ sim }: { sim: Sim }) {
     setBusy(false);
   }
 
-  function addCustomer() {
-    if (!newName.trim()) return;
-    const u = sim.createUser(newName.trim());
-    sim.emit();
-    setNewName("");
-    setSelected((s) => [...s, u.id]);
-  }
-
   return (
     <div className="flex flex-col gap-4">
       <Section
         title="Customers"
         action={
-          <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); addCustomer(); }}>
-            <Input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Name" className="h-8 w-40" />
-            <Button size="sm" variant="outline" type="submit" disabled={!newName.trim()}>
-              <Plus /> Add
-            </Button>
-          </form>
+          <Button size="sm" onClick={() => setOnboarding(true)}>
+            <Plus /> New customer
+          </Button>
         }
       >
         <div className="flex flex-wrap items-end gap-3 border-b bg-muted/30 px-4 py-3">
@@ -154,6 +144,7 @@ export function Customers({ sim }: { sim: Sim }) {
                 <Checkbox checked={allSelected ? true : selected.length ? "indeterminate" : false} onCheckedChange={(c) => setSelected(c ? users.map((u) => u.id) : [])} />
               </TableHead>
               <TableHead>Customer</TableHead>
+              <TableHead>Type</TableHead>
               <TableHead>Account</TableHead>
               {WALLET_ASSETS.map((a) => <TableHead key={a} className="text-right">{code(a)}</TableHead>)}
               <TableHead className="pr-4 text-right">Card holds</TableHead>
@@ -170,6 +161,7 @@ export function Customers({ sim }: { sim: Sim }) {
                   <TableCell>
                     <span className="flex items-center gap-2"><Initials name={u.name} /> {u.name}</span>
                   </TableCell>
+                  <TableCell className="text-muted-foreground capitalize">{u.type ?? "individual"}{u.country ? ` · ${u.country}` : ""}</TableCell>
                   <TableCell className="font-mono text-xs text-muted-foreground">{acct.wallet(u.id)}</TableCell>
                   {WALLET_ASSETS.map((a) => <TableCell key={a} className="text-right"><Money v={balanceOf(ledger, acct.wallet(u.id), a)} asset={a} /></TableCell>)}
                   <TableCell className="pr-4 text-right"><Money v={balanceOf(ledger, acct.holds(u.id), USD)} asset={USD} className="text-muted-foreground" /></TableCell>
@@ -179,6 +171,8 @@ export function Customers({ sim }: { sim: Sim }) {
           </TableBody>
         </Table>
       </Section>
+
+      <NewCustomerSheet sim={sim} open={onboarding} onOpenChange={setOnboarding} onCreated={(id) => setSelected([id])} />
 
       <Section title="Requests" action={<span className="text-xs text-muted-foreground">{requests.filter((r) => r.status === "pending").length} pending · {requests.length} total</span>}>
         <RequestsTable requests={requests} />

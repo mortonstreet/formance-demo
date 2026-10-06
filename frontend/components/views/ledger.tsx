@@ -17,7 +17,16 @@ export function Ledger({ sim, filter, setFilter }: { sim: Sim; filter: string; s
   const q = filter.replace(/^@/, "");
 
   const txs = useMemo(
-    () => [...ledger.txs].reverse().filter((t) => !q || t.postings.some((p) => p.source.includes(q) || p.destination.includes(q))),
+    () =>
+      [...ledger.txs].reverse().filter((t) => {
+        if (!q) return true;
+        if (/^#\d+$/.test(q)) return t.id === Number(q.slice(1));
+        return (
+          t.postings.some((p) => p.source.includes(q) || p.destination.includes(q)) ||
+          (t.reference ?? "").includes(q) ||
+          Object.values(t.metadata).some((v) => v === q)
+        );
+      }),
     [ledger.txs.length, q] // eslint-disable-line react-hooks/exhaustive-deps
   );
   const accounts = Object.entries(ledger.balances)
@@ -37,7 +46,7 @@ export function Ledger({ sim, filter, setFilter }: { sim: Sim; filter: string; s
         </TabsList>
         <div className="relative">
           <Search className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-          <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter by account" className="h-8 w-64 pl-8 font-mono text-xs" />
+          <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Account, reference, #tx or run id" className="h-8 w-64 pl-8 font-mono text-xs" />
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
           <span className="text-xs text-muted-foreground">Σ balances</span>

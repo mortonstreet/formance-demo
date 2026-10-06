@@ -3,6 +3,8 @@
 // Every money movement goes through the ledger (local engine, and Formance when configured).
 
 import * as L from "./ledger";
+import { buildJournal, type AccountingSystem, type Journal } from "./accounting";
+import { CLIENTS, INTEGRATIONS, mockDirectory, type ClientPreset, type Employer } from "./clients";
 
 export const USD = "USD/2";
 export const EUR = "EUR/2";
@@ -29,7 +31,36 @@ export const PROVIDER_CATALOG: Provider[] = [
   { id: "solana-devnet", name: "Solana Devnet", kind: "chain", assets: [USDC], blurb: "USDC on devnet", enabled: false },
 ];
 
-export type User = { id: string; name: string; createdAt: string };
+export type User = {
+  id: string;
+  name: string;
+  createdAt: string;
+  type?: "individual" | "business";
+  email?: string;
+  country?: string;
+};
+
+export type Connection = { status: "mock" | "live"; account: string; accountId: string; connectedAt: string };
+
+export type PayrollLine = { employeeId: string; name: string; gross: number; payout: "USDC" | "USD"; amount: number; asset: string; account: string; ref?: string };
+export type PayrollRun = {
+  id: string;
+  at: string;
+  employerId: string;
+  employer: string;
+  provider: string;
+  period: string;
+  lines: PayrollLine[];
+  gross: number; // USD minor
+  fee: number; // USD minor
+  status: "running" | "paying" | "completed" | "failed";
+  txIds: number[];
+  journalId?: string;
+  payload: unknown;
+  error?: string;
+};
+
+export type Client = { id: string; name: string; segment: string; playbookId?: string };
 
 export type ProviderRecord = {
   id: string;
@@ -100,10 +131,16 @@ export type Request = {
   ms?: number;
 };
 
-export type RequestSpec = { customerId?: string; op: string; amount?: number; asset?: string; rail?: string; run: () => Promise<unknown> };
+export type RequestSpec = { customerId?: string; customer?: string; op: string; amount?: number; asset?: string; rail?: string; run: () => Promise<unknown> };
 
 export type SimState = {
-  version: 2;
+  version: 3;
+  client: Client;
+  integrations: Record<string, Connection>;
+  employers: Employer[];
+  payrollRuns: PayrollRun[];
+  journals: Journal[];
+  journaledTxIds: number[];
   requests: Request[];
   ledger: L.LedgerState;
   users: User[];
@@ -142,12 +179,27 @@ export const acct = {
   procFees: "platform:expenses:processing-fees",
 };
 
+export const PAYROLL = {
+  treasury: "payroll:treasury:usdc",
+  fx: "payroll:fx:usd",
+  fees: "payroll:revenue:fees",
+  employer: (e: string) => `payroll:employers:${e}:available`,
+  employee: (e: string, id: string, asset: string) => `payroll:employees:${e}:${id.replace("_", "-")}:${L.code(asset).toLowerCase()}`,
+};
+export const PAYROLL_FEE = 0.005;
+
 const hex = (n: number) => Array.from({ length: n }, () => Math.floor(Math.random() * 16).toString(16)).join("");
 export const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "x";
 
-export function initialState(): SimState {
+export function initialState(client: Client = { id: "toku", name: "Toku", segment: "Stablecoin payroll", playbookId: "toku" }): SimState {
   return {
-    version: 2,
+    version: 3,
+    client,
+    integrations: {},
+    employers: [],
+    payrollRuns: [],
+    journals: [],
+    journaledTxIds: [],
     requests: [],
     ledger: L.emptyLedger("local"),
     users: [],
@@ -263,14 +315,14 @@ export class Sim {
    * Submit requests through the API-like queue: rows appear as pending immediately,
    * then each is processed in order and resolves to posted (with tx ids) or rejected.
    */
-  async submit(specs: RequestSpec[]) {
+  async submit(specs: RequestSpec[], opts: { delay?: number } = {}) {
     const rows = specs.map((sp) => {
       const user = this.s.users.find((u) => u.id === sp.customerId);
       const r: Request = {
         id: `req_${hex(6)}`,
         at: new Date().toISOString(),
         customerId: sp.customerId,
-        customer: user?.name ?? "platform",
+        customer: sp.customer ?? user?.name ?? "platform",
         op: sp.op,
         amount: sp.amount,
         asset: sp.asset,
@@ -286,7 +338,8 @@ export class Sim {
     for (let i = 0; i < specs.length; i++) {
       const r = rows[i];
       const started = performance.now();
-      await new Promise((res) => setTimeout(res, 350 + Math.random() * 450));
+      const delay = opts.delay ?? 350 + Math.random() * 450;
+      if (delay) await new Promise((res) => setTimeout(res, delay));
       const before = this.s.ledger.txs.length;
       try {
         await specs[i].run();
@@ -305,40 +358,65 @@ export class Sim {
   }
 
   /* ---------- seed ---------- */
-  async seed() {
+  async seed(preset?: ClientPreset, custom?: { customers?: string[]; employers?: string[] }) {
+    const p = preset ?? CLIENTS.find((c) => c.id === this.s.client.id);
     await this.post({
       postings: [{ source: "world", destination: acct.operating, amount: L.toMinor(1_000_000, USD), asset: USD }],
       reference: "seed:capital",
-      metadata: { type: "capital_injection", note: "Platform operating capital" },
+      metadata: { type: "capital_injection" },
     });
     await this.post({
       postings: [
         { source: "world", destination: acct.fx, amount: L.toMinor(500_000, USD), asset: USD },
         { source: "world", destination: acct.fx, amount: L.toMinor(500_000, EUR), asset: EUR },
         { source: "world", destination: acct.fx, amount: L.toMinor(500_000, USDC), asset: USDC },
+        { source: "world", destination: PAYROLL.treasury, amount: L.toMinor(2_000_000, USDC), asset: USDC },
       ],
-      reference: "seed:fx-liquidity",
-      metadata: { type: "liquidity_funding", note: "FX / stablecoin liquidity pool" },
+      reference: "seed:liquidity",
+      metadata: { type: "liquidity_funding" },
     });
-    this.log("info", "Platform treasury funded", "$1M operating capital + multi-asset FX liquidity pool");
-    const alice = this.createUser("Alice Chen");
-    const bob = this.createUser("Bob Okafor");
-    await this.deposit(alice.id, "ach", USD, 15_840);
-    await this.deposit(alice.id, "base-sepolia", USDC, 8_200);
-    await this.convert(alice.id, USD, EUR, 3_390);
-    await this.deposit(bob.id, "stripe", USD, 2_000);
-    await this.authorize(alice.id, "Skyline Airways", 750);
+
+    if (p && !custom) {
+      this.connect(p.payroll, "mock");
+      this.connect(p.accounting, "mock");
+    }
+    const employerNames = custom ? (custom.employers?.length ? custom.employers : [this.s.client.name]) : p?.employers ?? [this.s.client.name];
+    this.s.employers = employerNames.map((name) => ({ id: slug(name), name, employees: mockDirectory(name) }));
+
+    const customers = custom?.customers?.length
+      ? custom.customers.map((name) => ({ name, type: "business" as const, country: "US" }))
+      : p?.customers ?? [{ name: "Alice Chen", type: "individual" as const, country: "US" }];
+    const users = customers.map((c) => this.createUser(c.name, { type: c.type, country: c.country }));
+
+    const specs: RequestSpec[] = [];
+    users.forEach((u, i) => {
+      const k = [...this.s.client.id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 997, 7) / 997 + 0.55;
+      const amt = Math.round(([15_840, 42_500, 9_200, 27_300][i % 4] * k) / 10) * 10;
+      specs.push({ customerId: u.id, op: "Deposit", amount: L.toMinor(amt, USD), asset: USD, rail: "Partner Bank · ACH", run: () => this.deposit(u.id, "ach", USD, amt) });
+      if (i % 2 === 0) specs.push({ customerId: u.id, op: "Deposit", amount: L.toMinor(8_200, USDC), asset: USDC, rail: "Base Sepolia", run: () => this.deposit(u.id, "base-sepolia", USDC, 8_200) });
+    });
+    if (users[0]) {
+      specs.push({ customerId: users[0].id, op: "Convert → EUR", amount: L.toMinor(3_390, USD), asset: USD, rail: "Ledger", run: () => this.convert(users[0].id, USD, EUR, 3_390) });
+      specs.push({ customerId: users[0].id, op: "Card auth · Lufthansa", amount: L.toMinor(750, USD), asset: USD, rail: "Visa", run: () => this.authorize(users[0].id, "Lufthansa", 750) });
+    }
+    if (users[1]) specs.push({ customerId: users[1].id, op: "Card auth · Uber", amount: L.toMinor(38.4, USD), asset: USD, rail: "Visa", run: () => this.authorize(users[1].id, "Uber", 38.4) });
+    await this.submit(specs, { delay: 0 });
     this.reconcile();
     this.emit();
   }
 
   /* ---------- customer + wallet operations ---------- */
-  createUser(name: string): User {
-    const id = `${slug(name.split(" ")[0])}-${hex(4)}`;
-    const user = { id, name, createdAt: new Date().toISOString() };
+  createUser(name: string, opts: { type?: User["type"]; email?: string; country?: string } = {}): User {
+    const id = `${slug(name).slice(0, 14)}-${hex(4)}`;
+    const user: User = { id, name, createdAt: new Date().toISOString(), ...opts };
     this.s.users.push(user);
-    L.setAccountMetadata(this.s.ledger, acct.wallet(id), { owner: name, kyc: "verified", type: "customer_wallet" });
-    this.log("ok", `Customer created: ${name}`, `Ledger account @${acct.wallet(id)} exists on first use, no schema migration needed`);
+    L.setAccountMetadata(this.s.ledger, acct.wallet(id), {
+      owner: name,
+      kyc: "verified",
+      customer_type: opts.type ?? "individual",
+      ...(opts.country ? { country: opts.country } : {}),
+      ...(opts.email ? { email: opts.email } : {}),
+    });
     return user;
   }
 
@@ -448,14 +526,17 @@ export class Sim {
   }
 
   async withdraw(userId: string, providerId: string, asset: string, major: number, destination: string, failure?: "drop") {
+    return this.payout(acct.wallet(userId), providerId, asset, L.toMinor(major, asset), destination, { failure });
+  }
+
+  /** Two-phase payout: account → in-flight now, in-flight → @world when the rail confirms. */
+  async payout(account: string, providerId: string, asset: string, amount: number, destination: string, opts: { failure?: "drop"; meta?: L.Metadata } = {}) {
     const p = this.provider(providerId);
-    const user = this.s.users.find((u) => u.id === userId)!;
-    const amount = L.toMinor(major, asset);
     const ref = this.refFor(providerId);
     const tx = await this.post({
-      postings: [{ source: acct.wallet(userId), destination: acct.inFlight(providerId), amount, asset }],
+      postings: [{ source: account, destination: acct.inFlight(providerId), amount, asset }],
       reference: ref,
-      metadata: { type: "payout", provider: providerId, provider_ref: ref, external_amount: String(amount), destination },
+      metadata: { type: "payout", provider: providerId, provider_ref: ref, external_amount: String(amount), destination, ...(opts.meta ?? {}) },
     });
     const isChain = p.kind === "chain";
     this.record({
@@ -465,14 +546,24 @@ export class Sim {
       asset,
       amount,
       status: "pending",
-      account: acct.wallet(userId),
+      account,
       chain: isChain ? { hash: ref, block: this.s.block + 1, network: p.id, to: destination } : undefined,
       settleAtBlock: this.s.block + (isChain ? 4 : 3),
-      dropAtBlock: failure === "drop" ? this.s.block + 3 : undefined,
+      dropAtBlock: opts.failure === "drop" ? this.s.block + 3 : undefined,
       inFlightTxId: tx.id,
     });
-    this.log("info", `${user.name} withdrawing ${L.formatAmount(amount, asset)} via ${p.name}`, `Funds held in @${acct.inFlight(providerId)} until the rail confirms`, [tx.id]);
     return tx;
+  }
+
+  /** Funds arriving from an external rail into any ledger account. */
+  async receive(account: string, providerId: string, asset: string, amount: number, meta: L.Metadata = {}) {
+    const ref = this.refFor(providerId);
+    this.record({ providerId, ref, kind: "pay-in", asset, amount, status: "succeeded", account });
+    return this.post({
+      postings: [{ source: "world", destination: account, amount, asset }],
+      reference: ref,
+      metadata: { type: "deposit", provider: providerId, provider_ref: ref, external_amount: String(amount), ...meta },
+    });
   }
 
   async authorize(userId: string, merchant: string, major: number) {
@@ -569,6 +660,11 @@ export class Sim {
           this.log("error", "Settlement posting failed", (e as Error).message);
         }
       }
+    }
+    for (const run of this.s.payrollRuns) {
+      if (run.status !== "paying") continue;
+      const recs = run.lines.map((l) => this.s.records.find((r) => r.ref === l.ref));
+      if (recs.every((r) => r && r.status !== "pending")) run.status = "completed";
     }
     this.reconcile();
     this.emit();
@@ -668,10 +764,214 @@ export class Sim {
     this.emit();
   }
 
+  /* ---------- integrations ---------- */
+  connect(id: string, status: "mock" | "live", account?: string, accountId?: string) {
+    const def = INTEGRATIONS.find((i) => i.id === id);
+    if (!def) return;
+    if (def.category === "accounting") {
+      for (const other of INTEGRATIONS) if (other.category === "accounting" && other.id !== id) delete this.s.integrations[other.id];
+    }
+    this.s.integrations[id] = {
+      status,
+      account: account ?? `${this.s.client.name}${status === "mock" ? " · sandbox" : ""}`,
+      accountId: accountId ?? `${id.slice(0, 2)}_${hex(10)}`,
+      connectedAt: new Date().toISOString(),
+    };
+    this.emit();
+  }
+
+  disconnect(id: string) {
+    delete this.s.integrations[id];
+    this.emit();
+  }
+
+  connected(category: "payroll" | "accounting") {
+    const def = INTEGRATIONS.find((i) => i.category === category && this.s.integrations[i.id]);
+    return def ? { def, conn: this.s.integrations[def.id] } : null;
+  }
+
+  /* ---------- payroll: payroll provider → ledger → on-chain / ACH payouts → GL ---------- */
+  syncDirectory(employerId: string) {
+    const e = this.s.employers.find((x) => x.id === employerId);
+    if (e) e.employees = mockDirectory(e.name, e.employees.length || 6);
+    this.emit();
+  }
+
+  async runPayroll(employerId: string, period: string) {
+    const src = this.connected("payroll");
+    const employer = this.s.employers.find((x) => x.id === employerId)!;
+    if (!src || !employer) return;
+    const lines: PayrollLine[] = employer.employees.map((emp) => {
+      const asset = emp.payout === "USDC" ? USDC : USD;
+      return { employeeId: emp.id, name: emp.name, gross: emp.gross, payout: emp.payout, asset, amount: L.toMinor(emp.gross, asset), account: PAYROLL.employee(employer.id, emp.id, asset) };
+    });
+    const gross = L.toMinor(lines.reduce((a, l) => a + l.gross, 0), USD);
+    const fee = Math.round(gross * PAYROLL_FEE);
+    const runId = `pr_${hex(6)}`;
+    const payload = {
+      id: `${src.def.id}_${hex(10)}`,
+      source: src.def.name,
+      company: { id: src.conn.accountId, name: employer.name },
+      pay_period: period,
+      check_date: new Date().toISOString().slice(0, 10),
+      currency: "USD",
+      employees: employer.employees.map((e) => ({
+        id: e.id,
+        name: e.name,
+        title: e.role,
+        country: e.country,
+        gross_pay: e.gross.toFixed(2),
+        disbursement: e.payout === "USDC" ? { method: "stablecoin", asset: "USDC", network: "base-sepolia", wallet: e.wallet } : { method: "ach", account: "••••" + e.id.slice(-3) },
+      })),
+    };
+    const run: PayrollRun = { id: runId, at: new Date().toISOString(), employerId, employer: employer.name, provider: src.def.name, period, lines, gross, fee, status: "running", txIds: [], payload };
+    this.s.payrollRuns.unshift(run);
+    this.emit();
+
+    const usdcLines = lines.filter((l) => l.payout === "USDC");
+    const usdLines = lines.filter((l) => l.payout === "USD");
+    const usdcNeeded = usdcLines.reduce((a, l) => a + l.amount, 0);
+    const meta = { payroll_run: runId, employer: employer.name };
+    const specs: RequestSpec[] = [
+      {
+        customer: employer.name,
+        op: `Payroll funding · ${run.provider}`,
+        amount: gross + fee,
+        asset: USD,
+        rail: "Partner Bank · ACH",
+        run: () => this.receive(PAYROLL.employer(employer.id), "ach", USD, gross + fee, { ...meta, type: "payroll_funding" }),
+      },
+      {
+        customer: employer.name,
+        op: `Payroll run · ${lines.length} employees`,
+        amount: gross,
+        asset: USD,
+        rail: "Ledger",
+        run: () =>
+          this.post({
+            postings: [
+              { source: PAYROLL.employer(employer.id), destination: PAYROLL.fees, amount: fee, asset: USD },
+              ...(usdcNeeded ? [{ source: PAYROLL.employer(employer.id), destination: PAYROLL.fx, amount: usdcNeeded / 10 ** 4, asset: USD }] : []),
+              ...usdcLines.map((l) => ({ source: PAYROLL.treasury, destination: l.account, amount: l.amount, asset: USDC })),
+              ...usdLines.map((l) => ({ source: PAYROLL.employer(employer.id), destination: l.account, amount: l.amount, asset: USD })),
+            ],
+            reference: `${runId}:run`,
+            metadata: { ...meta, type: "payroll_run", employees: String(lines.length) },
+          }),
+      },
+      ...lines.map((l) => ({
+        customer: l.name,
+        op: `Payout · ${l.payout === "USDC" ? "USDC" : "ACH"}`,
+        amount: l.amount,
+        asset: l.asset,
+        rail: l.payout === "USDC" ? "Base Sepolia" : "Partner Bank · ACH",
+        run: async () => {
+          const emp = employer.employees.find((e) => e.id === l.employeeId)!;
+          const tx = await this.payout(l.account, l.payout === "USDC" ? "base-sepolia" : "ach", l.asset, l.amount, l.payout === "USDC" ? emp.wallet : "ach", { meta: { ...meta, employee: l.name } });
+          l.ref = tx.reference;
+          return tx;
+        },
+      })),
+    ];
+    const rows = await this.submit(specs);
+    run.txIds = rows.flatMap((r) => r.txIds);
+    if (rows.some((r) => r.status === "rejected")) {
+      run.status = "failed";
+      run.error = rows.find((r) => r.status === "rejected")?.error;
+    } else {
+      run.status = "paying";
+      const j = this.createJournal(run.txIds, `Payroll ${runId} · ${employer.name}`);
+      run.journalId = j.id;
+      if (this.connected("accounting")) await this.pushJournal(j.id);
+    }
+    this.emit();
+    return run;
+  }
+
+  /* ---------- general ledger export ---------- */
+  unpostedTxIds() {
+    const done = new Set(this.s.journaledTxIds);
+    return this.s.ledger.txs.filter((t) => !done.has(t.id)).map((t) => t.id);
+  }
+
+  createJournal(txIds: number[], source: string): Journal {
+    const n = this.s.journals.length + 1;
+    const j: Journal = {
+      id: `JE-${String(n).padStart(4, "0")}`,
+      at: new Date().toISOString(),
+      source,
+      txIds,
+      lines: buildJournal(txIds.map((id) => this.s.ledger.txs[id])),
+      status: "draft",
+    };
+    this.s.journals.unshift(j);
+    this.s.journaledTxIds.push(...txIds);
+    this.emit();
+    return j;
+  }
+
+  async pushJournal(id: string) {
+    const j = this.s.journals.find((x) => x.id === id);
+    const target = this.connected("accounting");
+    if (!j || !target) return;
+    j.system = target.def.id as AccountingSystem;
+    j.mode = target.conn.status;
+    j.status = "pushing";
+    j.error = undefined;
+    this.emit();
+    try {
+      if (target.conn.status === "live" && target.def.id === "quickbooks") {
+        const res = await fetch("/api/integrations/quickbooks/journal", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ docNumber: j.id, privateNote: `${j.source} · ledger txs ${j.txIds.map((t) => "#" + t).join(" ")}`, lines: j.lines }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+        j.externalId = data.id;
+        j.url = data.url;
+      } else {
+        await new Promise((r) => setTimeout(r, 700 + Math.random() * 500));
+        j.externalId =
+          target.def.id === "quickbooks" ? String(1000 + this.s.journals.length) : target.def.id === "xero" ? `MJ-${hex(8)}` : `JE${new Date().getFullYear()}${hex(5).toUpperCase()}`;
+      }
+      j.status = "posted";
+    } catch (e) {
+      j.status = "failed";
+      j.error = (e as Error).message;
+    }
+    this.emit();
+  }
+
+  /* ---------- sample traffic ---------- */
+  randomSpec(): RequestSpec | null {
+    const users = this.s.users;
+    if (!users.length) return null;
+    const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
+    const u = pick(users);
+    const other = users.length > 1 ? pick(users.filter((x) => x.id !== u.id)) : u;
+    const amt = (lo: number, hi: number) => Math.round((lo + Math.random() * (hi - lo)) * 100) / 100;
+    const merchants = ["Uber", "Lufthansa", "AWS", "Notion", "Airbnb", "Starbucks", "Apple"];
+    const options: (() => RequestSpec)[] = [
+      () => { const a = amt(200, 5000); return { customerId: u.id, op: "Deposit", amount: L.toMinor(a, USD), asset: USD, rail: "Stripe", run: () => this.deposit(u.id, "stripe", USD, a) }; },
+      () => { const a = amt(500, 8000); return { customerId: u.id, op: "Deposit", amount: L.toMinor(a, USDC), asset: USDC, rail: "Base Sepolia", run: () => this.deposit(u.id, "base-sepolia", USDC, a) }; },
+      () => { const a = amt(20, 900); return { customerId: u.id, op: `Transfer → ${other.name}`, amount: L.toMinor(a, USD), asset: USD, rail: "Ledger", run: () => this.send(u.id, other.id, USD, a) }; },
+      () => { const a = amt(100, 1500); return { customerId: u.id, op: "Convert → USDC", amount: L.toMinor(a, USD), asset: USD, rail: "Ledger", run: () => this.convert(u.id, USD, USDC, a) }; },
+      () => { const a = amt(8, 400); const m = pick(merchants); return { customerId: u.id, op: `Card auth · ${m}`, amount: L.toMinor(a, USD), asset: USD, rail: "Visa", run: () => this.authorize(u.id, m, a) }; },
+      () => { const a = amt(50, 1200); return { customerId: u.id, op: "Withdraw", amount: L.toMinor(a, USDC), asset: USDC, rail: "Base Sepolia", run: () => this.withdraw(u.id, "base-sepolia", USDC, a, "0x" + hex(40)) }; },
+    ];
+    const open = this.s.holds.filter((h) => h.status === "AUTHORIZED");
+    if (open.length && Math.random() < 0.3) {
+      const h = pick(open);
+      return { customerId: h.userId, op: `Settle · ${h.merchant}`, amount: h.amount, asset: USD, rail: "Visa", run: () => this.settle(h.id) };
+    }
+    return pick(options)();
+  }
+
   /* ---------- scenario runner (P1 account playbooks) ---------- */
   async runScenarioStep(step: ScenarioStep, ctx: { runId: string; index: number; accountId: string; mismatch: boolean }) {
     const ref = `${ctx.accountId}-${ctx.runId}-${ctx.index}`;
-    const meta: L.Metadata = { type: "scenario", scenario: ctx.accountId, run: ctx.runId, step: step.title };
+    const meta: L.Metadata = { type: step.title.toLowerCase(), scenario: ctx.accountId, run: ctx.runId, step: step.title };
     if (step.external) meta.provider_ref = ref;
     if (step.external) meta.external_amount = String(step.external.amount);
     const tx = await this.post({ postings: step.postings, reference: ref, metadata: meta });

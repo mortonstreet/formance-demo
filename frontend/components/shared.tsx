@@ -49,6 +49,15 @@ const TONE: Record<string, string> = {
   open: "bg-red-50 text-red-700 border-red-200",
   dropped: "bg-red-50 text-red-700 border-red-200",
   fail: "bg-red-50 text-red-700 border-red-200",
+  live: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  completed: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  sandbox: "bg-sky-50 text-sky-700 border-sky-200",
+  paying: "bg-sky-50 text-sky-700 border-sky-200",
+  pushing: "bg-sky-50 text-sky-700 border-sky-200",
+  running: "bg-amber-50 text-amber-700 border-amber-200",
+  draft: "bg-muted text-muted-foreground",
+  "in sync": "bg-emerald-50 text-emerald-700 border-emerald-200",
+  unposted: "bg-amber-50 text-amber-700 border-amber-200",
   voided: "bg-muted text-muted-foreground",
   refunded: "bg-muted text-muted-foreground",
   reverted: "bg-muted text-muted-foreground",
@@ -67,8 +76,8 @@ export function Status({ s, loading }: { s: string; loading?: boolean }) {
 export function Section({ title, action, children, className }: { title: string; action?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
     <Card className={cn("gap-0 py-0", className)}>
-      <CardHeader className="flex h-12 flex-row items-center justify-between border-b px-4 py-0 [.border-b]:pb-0">
-        <CardTitle className="text-sm font-medium">{title}</CardTitle>
+      <CardHeader className="flex h-14 flex-row items-center justify-between border-b px-4 py-0 [.border-b]:pb-0">
+        <CardTitle className="text-base font-semibold tracking-[-0.01em]">{title}</CardTitle>
         {action}
       </CardHeader>
       <CardContent className="p-0">{children}</CardContent>
@@ -125,7 +134,7 @@ export function RequestsTable({ requests, limit = 50 }: { requests: Request[]; l
             <TableCell className="max-w-72 truncate font-mono text-xs" title={r.error}>
               {r.status === "rejected" ? <span className="text-red-600">{r.error?.split(":")[0]}</span> : r.txIds.length ? r.txIds.map((id) => `#${id}`).join(", ") : "—"}
             </TableCell>
-            <TableCell className="pr-4 text-right font-mono text-xs text-muted-foreground">{r.ms ? `${r.ms} ms` : "—"}</TableCell>
+            <TableCell className="pr-4 text-right font-mono text-xs text-muted-foreground">{r.ms !== undefined ? `${r.ms} ms` : "—"}</TableCell>
           </TableRow>
         ))}
       </TableBody>

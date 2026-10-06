@@ -3,22 +3,35 @@
 import { useEffect, useState } from "react";
 import {
   BookOpenText,
+  Building2,
   Cable,
+  Check,
   ChevronsUpDown,
   CreditCard,
   Database,
   GitCompareArrows,
+  Landmark,
   LayoutDashboard,
   Loader2,
+  Plus,
   RotateCcw,
+  Sparkles,
   Users,
+  Wallet,
   Workflow,
 } from "lucide-react";
-import { trialBalance } from "@/lib/ledger";
 import { useLab } from "./store";
-import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   Sidebar,
   SidebarContent,
@@ -41,11 +54,14 @@ import { Customers } from "./views/customers";
 import { Payments } from "./views/payments";
 import { Ledger } from "./views/ledger";
 import { Reconciliation } from "./views/reconciliation";
-import { Connectors } from "./views/connectors";
 import { Playbooks } from "./views/playbooks";
+import { Payroll } from "./views/payroll";
+import { Integrations } from "./views/integrations";
+import { Accounting } from "./views/accounting";
+import { NewClientSheet } from "./views/new-client";
 import { cn } from "@/lib/utils";
 
-type View = "overview" | "customers" | "payments" | "ledger" | "reconciliation" | "connectors" | "playbooks";
+export type View = "overview" | "customers" | "payments" | "ledger" | "reconciliation" | "payroll" | "playbooks" | "integrations" | "accounting";
 type NavItem = { id: View; label: string; icon: React.ComponentType };
 const NAV: { group: string; items: NavItem[] }[] = [
   { group: "Application", items: [
@@ -56,54 +72,91 @@ const NAV: { group: string; items: NavItem[] }[] = [
   { group: "Formance", items: [
     { id: "ledger", label: "Ledger", icon: BookOpenText },
     { id: "reconciliation", label: "Reconciliation", icon: GitCompareArrows },
-    { id: "connectors", label: "Connectors", icon: Cable },
   ] },
-  { group: "Flows", items: [{ id: "playbooks", label: "Playbooks", icon: Workflow }] },
+  { group: "Workflows", items: [
+    { id: "payroll", label: "Payroll", icon: Wallet },
+    { id: "playbooks", label: "Playbooks", icon: Workflow },
+  ] },
+  { group: "Connect", items: [
+    { id: "integrations", label: "Integrations", icon: Cable },
+    { id: "accounting", label: "Accounting", icon: Landmark },
+  ] },
 ];
 const ALL: NavItem[] = NAV.flatMap((g) => g.items);
 
 export function AppShell() {
-  const { sim, remote, reset } = useLab();
-  const [view, setView] = useState<View>("customers");
+  const lab = useLab();
+  const { sim, remote, reset, busy, traffic, setTraffic, clients, switchClient, createClient } = lab;
+  const [view, setView] = useState<View>("overview");
   const [filter, setFilter] = useState("");
-  const [resetting, setResetting] = useState(false);
+  const [working, setWorking] = useState(false);
+  const [newClient, setNewClient] = useState(false);
 
   useEffect(() => {
     const h = window.location.hash.slice(1) as View;
     if (ALL.some((i) => i.id === h)) setView(h);
   }, []);
-  const go = (v: View) => {
+  const go = (v: View, f?: string) => {
     setView(v);
+    if (f !== undefined) setFilter(f);
     window.history.replaceState(null, "", `#${v}`);
   };
 
   const open = sim?.reconStats().open ?? 0;
   const pending = sim?.s.requests.filter((r) => r.status === "pending").length ?? 0;
-  const balanced = sim ? Object.values(trialBalance(sim.s.ledger)).every((v) => v === 0) : true;
+  const drafts = sim?.s.journals.filter((j) => j.status === "draft" || j.status === "failed").length ?? 0;
   const r = sim?.s.remote;
+  const client = sim?.s.client;
 
-  async function doReset(mode: "local" | "formance") {
-    setResetting(true);
-    await reset(mode);
+  async function run(fn: () => Promise<unknown>) {
+    setWorking(true);
+    await fn();
     setFilter("");
-    setResetting(false);
+    setWorking(false);
   }
 
   return (
     <SidebarProvider>
       <Sidebar collapsible="icon">
-        <SidebarHeader>
+        <SidebarHeader className="gap-3">
+          <div className="flex h-9 items-center px-2 group-data-[collapsible=icon]:hidden">
+            <img src="/formance-logo.avif" alt="Formance" className="h-[22px] w-auto" />
+          </div>
+          <div className="hidden justify-center group-data-[collapsible=icon]:flex">
+            <img src="/formance-mark.avif" alt="Formance" className="size-7" />
+          </div>
           <SidebarMenu>
             <SidebarMenuItem>
-              <SidebarMenuButton size="lg" className="pointer-events-none">
-                <div className="flex aspect-square size-8 items-center justify-center rounded-md bg-foreground text-background">
-                  <Database className="size-4" />
-                </div>
-                <div className="grid flex-1 text-left text-sm leading-tight">
-                  <span className="truncate font-semibold">Formance Lab</span>
-                  <span className="truncate text-xs text-muted-foreground">{r?.enabled ? r.ledger : "ledger: local"}</span>
-                </div>
-              </SidebarMenuButton>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <SidebarMenuButton size="lg" className="border bg-background" tooltip="Client workspace">
+                    <div className="flex size-8 shrink-0 items-center justify-center rounded-[6px] bg-primary text-primary-foreground">
+                      <Building2 className="size-4" />
+                    </div>
+                    <div className="grid flex-1 text-left leading-tight">
+                      <span className="truncate text-sm font-semibold">{client?.name ?? "…"}</span>
+                      <span className="truncate text-xs text-muted-foreground">{client?.segment}</span>
+                    </div>
+                    <ChevronsUpDown className="size-4" />
+                  </SidebarMenuButton>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent side="bottom" align="start" className="w-72">
+                  <DropdownMenuLabel className="text-xs text-muted-foreground">Client workspaces</DropdownMenuLabel>
+                  {clients.map((c) => (
+                    <DropdownMenuItem key={c.id} disabled={working || busy} onClick={() => run(() => switchClient(c.id))}>
+                      <div className="grid flex-1 leading-tight">
+                        <span>{c.name}</span>
+                        <span className="text-xs text-muted-foreground">{c.segment}</span>
+                      </div>
+                      {c.id === client?.id && <Check className="size-4" />}
+                    </DropdownMenuItem>
+                  ))}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => setNewClient(true)}>
+                    <Plus /> New client workspace
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </SidebarMenuItem>
           </SidebarMenu>
         </SidebarHeader>
@@ -120,9 +173,7 @@ export function AppShell() {
                         <span>{item.label}</span>
                       </SidebarMenuButton>
                       {item.id === "reconciliation" && open > 0 && <SidebarMenuBadge className="text-red-600">{open}</SidebarMenuBadge>}
-                      {item.id === "customers" && pending > 0 && (
-                        <SidebarMenuBadge><Loader2 className="size-3 animate-spin" /></SidebarMenuBadge>
-                      )}
+                      {item.id === "accounting" && drafts > 0 && <SidebarMenuBadge>{drafts}</SidebarMenuBadge>}
                     </SidebarMenuItem>
                   ))}
                 </SidebarMenu>
@@ -135,26 +186,26 @@ export function AppShell() {
             <SidebarMenuItem>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <SidebarMenuButton size="lg" tooltip="Engine">
-                    <span className={cn("size-2 shrink-0 rounded-full", r?.enabled ? "bg-emerald-500" : "bg-neutral-400")} />
-                    <div className="grid flex-1 text-left text-sm leading-tight">
-                      <span className="truncate font-medium">{r?.enabled ? "Formance stack" : "Local engine"}</span>
-                      <span className="truncate text-xs text-muted-foreground">{r?.enabled ? remote.stack : "Ledger v2 semantics"}</span>
+                  <SidebarMenuButton size="lg" tooltip="Ledger engine">
+                    <span className={cn("ml-1 size-2 shrink-0 rounded-full", r?.enabled ? "bg-emerald-500" : "bg-neutral-400")} />
+                    <div className="grid flex-1 text-left leading-tight">
+                      <span className="truncate text-sm font-medium">{r?.enabled ? "Formance stack" : "Local engine"}</span>
+                      <span className="truncate text-xs text-muted-foreground">{r?.enabled ? r.ledger : "Ledger v2 semantics"}</span>
                     </div>
                     <ChevronsUpDown className="size-4" />
                   </SidebarMenuButton>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent side="top" align="start" className="w-60">
-                  <DropdownMenuLabel className="text-xs text-muted-foreground">Engine</DropdownMenuLabel>
-                  <DropdownMenuItem disabled={resetting || !r?.enabled} onClick={() => doReset("local")}>
+                <DropdownMenuContent side="top" align="start" className="w-64">
+                  <DropdownMenuLabel className="text-xs text-muted-foreground">Ledger engine</DropdownMenuLabel>
+                  <DropdownMenuItem disabled={working || !r?.enabled} onClick={() => run(() => reset("local"))}>
                     <Database /> Local engine
                   </DropdownMenuItem>
-                  <DropdownMenuItem disabled={resetting || !remote.configured || r?.enabled} onClick={() => doReset("formance")}>
+                  <DropdownMenuItem disabled={working || !remote.configured || r?.enabled} onClick={() => run(() => reset("formance"))}>
                     <Cable /> Formance stack {!remote.configured && <span className="ml-auto text-xs text-muted-foreground">not configured</span>}
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem disabled={resetting} onClick={() => doReset(r?.enabled ? "formance" : "local")}>
-                    <RotateCcw /> Reset data
+                  <DropdownMenuItem disabled={working} onClick={() => run(() => reset())}>
+                    <RotateCcw /> Reset {client?.name} data
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -164,30 +215,51 @@ export function AppShell() {
       </Sidebar>
 
       <SidebarInset>
-        <header className="sticky top-0 z-10 flex h-12 shrink-0 items-center gap-2 border-b bg-background/95 px-4 backdrop-blur">
+        <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-background/95 px-4 backdrop-blur">
           <SidebarTrigger className="-ml-1" />
           <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4" />
-          <h1 className="text-sm font-medium">{ALL.find((i) => i.id === view)?.label}</h1>
+          <span className="text-sm text-muted-foreground">{client?.name}</span>
+          <span className="text-sm text-muted-foreground">/</span>
+          <h1 className="text-h2">{ALL.find((i) => i.id === view)?.label}</h1>
           <div className="ml-auto flex items-center gap-2">
-            {(pending > 0 || resetting) && (
-              <Badge variant="outline" className="gap-1 border-amber-200 bg-amber-50 text-amber-700">
-                <Loader2 className="size-3 animate-spin" /> {resetting ? "Resetting" : `${pending} pending`}
-              </Badge>
+            {(pending > 0 || busy || working) && (
+              <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Loader2 className="size-3.5 animate-spin" /> {busy || working ? "Loading workspace" : `${pending} processing`}
+              </span>
             )}
             {sim && (
-              <>
-                <Badge variant="outline" className="font-mono">{sim.s.ledger.txs.length} txs</Badge>
-                <Badge variant="outline" className={cn("font-mono", balanced ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-red-200 bg-red-50 text-red-700")}>
-                  Σ {balanced ? "= 0" : "≠ 0"}
-                </Badge>
-              </>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button size="sm" variant="outline">
+                    {traffic ? <span className="size-2 animate-pulse rounded-full bg-emerald-500" /> : <Sparkles />}
+                    Simulate
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56">
+                  <DropdownMenuCheckboxItem checked={traffic} onCheckedChange={(c) => setTraffic(Boolean(c))}>
+                    Live traffic
+                  </DropdownMenuCheckboxItem>
+                  <DropdownMenuSeparator />
+                  {[10, 25].map((n) => (
+                    <DropdownMenuItem
+                      key={n}
+                      onClick={() => {
+                        const specs = Array.from({ length: n }, () => sim.randomSpec()).filter((x) => x !== null);
+                        sim.submit(specs, { delay: 120 });
+                      }}
+                    >
+                      Generate {n} transactions
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
             )}
           </div>
         </header>
         <div className="flex-1 p-4 md:p-6">
-          {!sim ? (
+          {!sim || busy ? (
             <div className="flex flex-col gap-3">
-              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-20 w-full" />
               <Skeleton className="h-64 w-full" />
               <Skeleton className="h-64 w-full" />
             </div>
@@ -198,12 +270,15 @@ export function AppShell() {
               {view === "payments" && <Payments sim={sim} />}
               {view === "ledger" && <Ledger sim={sim} filter={filter} setFilter={setFilter} />}
               {view === "reconciliation" && <Reconciliation sim={sim} />}
-              {view === "connectors" && <Connectors sim={sim} />}
-              {view === "playbooks" && <Playbooks sim={sim} />}
+              {view === "payroll" && <Payroll sim={sim} go={go} />}
+              {view === "playbooks" && <Playbooks sim={sim} go={go} />}
+              {view === "integrations" && <Integrations sim={sim} />}
+              {view === "accounting" && <Accounting sim={sim} go={go} />}
             </>
           )}
         </div>
       </SidebarInset>
+      <NewClientSheet open={newClient} onOpenChange={setNewClient} onCreate={(c) => run(() => createClient(c))} />
     </SidebarProvider>
   );
 }

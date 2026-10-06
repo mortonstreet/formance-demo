@@ -5,18 +5,20 @@ import { ChevronRight, Loader2, Play } from "lucide-react";
 import { PLAYBOOKS, type Invariant } from "@/lib/scenarios";
 import { LedgerError, code, type Tx } from "@/lib/ledger";
 import type { Sim, ScenarioStep } from "@/lib/sim";
+import type { View } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Empty, Money, PostingsTable, Section, Status } from "@/components/shared";
+import { Addr, Empty, Money, PostingsTable, Section, Status } from "@/components/shared";
 import { cn } from "@/lib/utils";
 
 type Row = { step: ScenarioStep; status: "queued" | "pending" | "posted" | "rejected"; tx?: Tx; error?: string };
 
-export function Playbooks({ sim }: { sim: Sim }) {
-  const [id, setId] = useState(PLAYBOOKS[0].id);
+export function Playbooks({ sim, go }: { sim: Sim; go: (v: View, filter?: string) => void }) {
+  const [id, setId] = useState(PLAYBOOKS.find((p) => p.id === sim.s.client.playbookId)?.id ?? PLAYBOOKS[0].id);
+  const [before, setBefore] = useState<Record<string, Record<string, number>>>({});
   const pb = PLAYBOOKS.find((p) => p.id === id)!;
   const [amount, setAmount] = useState(String(pb.defaultAmount));
   const [mismatch, setMismatch] = useState(false);
@@ -38,6 +40,7 @@ export function Playbooks({ sim }: { sim: Sim }) {
     if (!(n > 0)) return;
     setRunning(true);
     setChecks([]);
+    setBefore(JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(sim.s.ledger.balances).filter(([a]) => a.startsWith(pb.id + ":"))))));
     const steps = pb.steps(n, pb.id);
     const state: Row[] = steps.map((step) => ({ step, status: "queued" }));
     setRows([...state]);
@@ -132,7 +135,7 @@ export function Playbooks({ sim }: { sim: Sim }) {
                   <TableCell className="text-right font-mono tabular-nums">{r.step.postings.length}</TableCell>
                   <TableCell className="font-mono text-xs">{Array.from(new Set(r.step.postings.map((p) => code(p.asset)))).join(", ")}</TableCell>
                   <TableCell>{r.status === "queued" ? <span className="text-xs text-muted-foreground">queued</span> : <Status s={r.status} loading={r.status === "pending"} />}</TableCell>
-                  <TableCell className="pr-4 font-mono text-xs">{r.tx ? `#${r.tx.id}` : r.error ? <span className="text-red-600">{r.error.split(":")[0]}</span> : "—"}</TableCell>
+                  <TableCell className="pr-4 font-mono text-xs" onClick={(e) => e.stopPropagation()}>{r.tx ? <button className="hover:underline" onClick={() => go("ledger", `#${r.tx!.id}`)}>#{r.tx.id}</button> : r.error ? <span className="text-red-600">{r.error.split(":")[0]}</span> : "—"}</TableCell>
                 </TableRow>
                 {open === i && (
                   <TableRow className="bg-muted/30 hover:bg-muted/30">
@@ -147,6 +150,46 @@ export function Playbooks({ sim }: { sim: Sim }) {
           </TableBody>
         </Table>
       </Section>
+
+      {rows.length > 0 && !running && (
+        <Section
+          title="Account balances"
+          action={<button className="text-xs text-muted-foreground hover:underline" onClick={() => go("ledger", `${pb.id}:`)}>Open in ledger →</button>}
+        >
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="pl-4">Account</TableHead>
+                <TableHead>Asset</TableHead>
+                <TableHead className="text-right">Before</TableHead>
+                <TableHead className="text-right">Change</TableHead>
+                <TableHead className="pr-4 text-right">After</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {Object.entries(sim.s.ledger.balances)
+                .filter(([a]) => a.startsWith(pb.id + ":"))
+                .sort(([a], [b]) => a.localeCompare(b))
+                .flatMap(([a, bals]) =>
+                  Object.entries(bals).map(([asset, v]) => {
+                    const prev = before[a]?.[asset] ?? 0;
+                    return (
+                      <TableRow key={a + asset}>
+                        <TableCell className="pl-4"><Addr a={a} /></TableCell>
+                        <TableCell className="font-mono text-xs">{asset}</TableCell>
+                        <TableCell className="text-right"><Money v={prev} asset={asset} className="text-muted-foreground" /></TableCell>
+                        <TableCell className={cn("text-right", v - prev > 0 && "text-emerald-700", v - prev < 0 && "text-red-600")}>
+                          {v - prev === 0 ? <span className="text-muted-foreground">—</span> : <>{v - prev > 0 ? "+" : ""}<Money v={v - prev} asset={asset} className="text-inherit" /></>}
+                        </TableCell>
+                        <TableCell className="pr-4 text-right"><Money v={v} asset={asset} /></TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
+            </TableBody>
+          </Table>
+        </Section>
+      )}
 
       {checks.length > 0 && (
         <Section title="Invariants">

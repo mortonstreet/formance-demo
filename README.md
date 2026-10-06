@@ -6,19 +6,39 @@ Every button writes **real double-entry transactions**: money moves between cust
 
 ## Views
 
-Left sidebar, grouped by layer:
+Left sidebar, grouped by layer. A client switcher at the top holds one workspace per target account
+(Toku, Custodia, MoonPay, Rail, M0, KOHO, Reap, Crypto Finance) plus any you create. Each workspace has its own
+ledger, sample customers, payroll employers and connected integrations.
 
 | Group | View | Contents |
 |---|---|---|
-| Application | Overview | Totals, balances by asset (customers / platform / in-flight / external), recent requests and transactions |
-| | Customers | Multi-select customer table with live balances; run deposit, withdraw, transfer, convert, card auth or fee for all selected customers. Requests table shows each request pending → posted / rejected with tx ids and latency |
+| Application | Overview | Totals, balances by asset, recent requests and transactions |
+| | Customers | Multi-select table with live balances; batch operations; onboarding sheet (KYC/KYB → ledger account → funding); request log with loaders |
 | | Payments | Card authorizations (settle / void / refund) and provider transfers with testnet confirmations |
-| Formance | Ledger | Transactions (expand for postings, Numscript, metadata, revert), accounts, hash-chained logs, Σ per asset |
-| | Reconciliation | Ledger vs provider exceptions, failure injection, resolve via new transactions |
-| | Connectors | Providers with record / exception counts; enable more |
-| Flows | Playbooks | P1 account flows executed step by step with invariant checks |
+| Formance | Ledger | Transactions (postings, Numscript, metadata, revert), accounts, hash-chained logs; filter by account, reference, `#tx` or run id |
+| | Reconciliation | Ledger vs provider exceptions, failure injection, resolution via new transactions |
+| Workflows | Payroll | Payroll system (Rippling / Gusto / Deel, mock) → funding → atomic payroll run → USDC (Base Sepolia, simulated) and ACH payouts → journal entry to the accounting system |
+| | Playbooks | P1 account flows step by step, balance changes per account, invariant checks |
+| Connect | Integrations | Payroll and accounting connections (sandbox or live), money-movement rails |
+| | Accounting | Journal entries and push status, unposted preview, chart of accounts with ledger-vs-GL reconciliation |
 
-UI: Next.js 16, Tailwind v4, shadcn/ui (sidebar, table, select, dropdown-menu, tabs), lucide icons, light theme.
+**Simulate** (top right) generates sample transactions or runs live traffic.
+
+## Accounting bridge
+
+`lib/accounting.ts` maps ledger accounts to a chart of accounts and rolls ledger transactions into one balanced USD
+journal entry. Customer-owned accounts are liabilities, revenue accounts are income, `@world` is cash or the custody
+wallet for the asset. QuickBooks Online can be connected live (sandbox company):
+
+```env
+QBO_CLIENT_ID=...
+QBO_CLIENT_SECRET=...
+QBO_ENVIRONMENT=sandbox            # or production
+# QBO_REDIRECT_URI=https://<host>/api/integrations/quickbooks/callback   (register on the Intuit app)
+```
+
+Integrations → QuickBooks Online → **Connect live** runs Intuit OAuth. Pushes create any missing GL accounts and then a
+`JournalEntry` with a link back to QuickBooks. Xero, NetSuite and all payroll systems are sandbox mocks.
 
 ## How it works
 
