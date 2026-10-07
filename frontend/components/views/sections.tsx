@@ -3,6 +3,7 @@
 import { ExternalLink } from "lucide-react";
 import type { ClientSim } from "@/components/store";
 import { LiveFlow } from "@/components/flow";
+import { DemoRun } from "@/components/demo-run";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Modules, RECIPES } from "./capabilities";
 import { Customers } from "./customers";
@@ -34,8 +35,13 @@ function Tabbed({ tabs, tab, setTab, extra, children }: { tabs: [string, string]
   );
 }
 
-export function Home({ sim, go, readOnly }: { sim: ClientSim; go: Go; readOnly: boolean }) {
-  return <LiveFlow sim={sim} go={go} limit={12} middle={<Modules sim={sim} go={go} readOnly={readOnly} />} />;
+export function Home({ sim, go, readOnly, onReset }: { sim: ClientSim; go: Go; readOnly: boolean; onReset: () => Promise<void> }) {
+  return (
+    <div className="flex flex-col gap-4">
+      {!readOnly && <DemoRun sim={sim} onReset={onReset} />}
+      <LiveFlow sim={sim} go={go} limit={12} middle={<Modules sim={sim} go={go} readOnly />} />
+    </div>
+  );
 }
 
 export function Activity({ sim, go, tab, setTab }: TabProps) {

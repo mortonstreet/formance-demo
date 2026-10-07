@@ -292,7 +292,7 @@ export function AppShell() {
             </div>
           ) : (
             <>
-              {view === "overview" && <Home sim={sim} go={go} readOnly={readOnly} />}
+              {view === "overview" && <Home sim={sim} go={go} readOnly={readOnly} onReset={() => reset(undefined, true)} />}
               {view === "activity" && <Activity sim={sim} go={go} tab={tab} setTab={setTab} />}
               {view === "ledger" && <Ledger sim={sim} filter={filter} setFilter={setFilter} />}
               {view === "reconciliation" && <ReconSection sim={sim} go={go} tab={tab} setTab={setTab} />}

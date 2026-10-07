@@ -110,8 +110,8 @@ export class ClientSim extends Sim {
   simulate(n: number) {
     return this.cmd({ type: "random", n });
   }
-  reset(mode: "local" | "formance") {
-    return this.cmd({ type: "reset", mode });
+  reset(mode: "local" | "formance", clean = false) {
+    return this.cmd({ type: "reset", mode, clean });
   }
 }
 
@@ -255,10 +255,10 @@ export function useLab() {
     else setBusy(false);
   }
 
-  async function reset(mode?: "local" | "formance") {
+  async function reset(mode?: "local" | "formance", clean = false) {
     if (!ref.current) return;
     setBusy(true);
-    await ref.current.reset(mode ?? (ref.current.s.remote.enabled ? "formance" : "local")).catch((e) => setError((e as Error).message));
+    await ref.current.reset(mode ?? (ref.current.s.remote.enabled ? "formance" : "local"), clean).catch((e) => setError((e as Error).message));
     setBusy(false);
   }
 

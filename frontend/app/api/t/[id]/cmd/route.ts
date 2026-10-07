@@ -101,8 +101,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           }
           sim.s = fresh;
           const preset = CLIENTS.find((c) => c.id === row.id);
-          if (row.preset) await sim.seed(preset);
-          else await sim.seed(CLIENTS.find((c) => c.id === row.playbook_id), { customers: keep.customers, employers: keep.employers });
+          const history = { history: !body.clean };
+          if (row.preset) await sim.seed(preset, undefined, history);
+          else await sim.seed(CLIENTS.find((c) => c.id === row.playbook_id), { customers: keep.customers, employers: keep.employers }, history);
           sim.s.integrations = keep.integrations;
           sim.emit();
           return null;

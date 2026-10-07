@@ -65,7 +65,7 @@ ClientSim (read helpers)  ──commands──▶  /api/t/[id]/cmd   ─┐
 | `CHAIN_RPC_URL` | Optional, defaults to `https://sepolia.base.org` |
 | `FORMANCE_STACK_URL`, `FORMANCE_CLIENT_ID`, `FORMANCE_CLIENT_SECRET` | Optional live Formance stack |
 | `QBO_CLIENT_ID`, `QBO_CLIENT_SECRET` | Optional live QuickBooks Online |
-| `DEMO_EDIT_KEY` | Presenter key. Everyone can view; only holders can change data (`/?key=…` link or the View only button) |
+| `DEMO_EDIT_KEY` | Optional presenter key. When set, everyone can view and only holders can change data (`/?key=…` link or the View only button). Unset = open editing |
 | `CONNECTOR_API_KEY` | Bearer key for the Formance Generic connector endpoint |
 
 ### Formance Payments Generic connector

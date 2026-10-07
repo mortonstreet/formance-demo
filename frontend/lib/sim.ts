@@ -421,7 +421,7 @@ export class Sim {
   }
 
   /* ---------- seed ---------- */
-  async seed(preset?: ClientPreset, custom?: { customers?: string[]; employers?: string[] }) {
+  async seed(preset?: ClientPreset, custom?: { customers?: string[]; employers?: string[] }, opts: { history?: boolean } = {}) {
     const p = preset ?? CLIENTS.find((c) => c.id === this.s.client.id);
     await this.post({
       postings: [{ source: "world", destination: acct.operating, amount: L.toMinor(1_000_000, USD), asset: USD }],
@@ -464,7 +464,7 @@ export class Sim {
       specs.push({ customerId: users[0].id, op: "Card auth · Lufthansa", amount: L.toMinor(750, USD), asset: USD, rail: "Visa", call: call("authorize", users[0].id, "Lufthansa", 750) });
     }
     if (users[1]) specs.push({ customerId: users[1].id, op: "Card auth · Uber", amount: L.toMinor(38.4, USD), asset: USD, rail: "Visa", call: call("authorize", users[1].id, "Uber", 38.4) });
-    await this.submit(specs, { delay: 0 });
+    if (opts.history !== false) await this.submit(specs, { delay: 0 });
     this.reconcile();
     this.emit();
   }
