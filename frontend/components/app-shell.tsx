@@ -53,44 +53,40 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Overview } from "./views/overview";
-import { Capabilities } from "./views/capabilities";
-import { Customers } from "./views/customers";
-import { Payments } from "./views/payments";
 import { Ledger } from "./views/ledger";
-import { Reconciliation } from "./views/reconciliation";
-import { TieOut } from "./views/tieout";
-import { Playbooks } from "./views/playbooks";
-import { Payroll } from "./views/payroll";
-import { Integrations } from "./views/integrations";
-import { Accounting } from "./views/accounting";
+import { Activity, Connections, Home, ReconSection, WorkflowsSection } from "./views/sections";
 import { NewClientSheet } from "./views/new-client";
 import { UnlockDialog } from "./unlock-dialog";
 import { cn } from "@/lib/utils";
 
-export type View = "capabilities" | "overview" | "customers" | "payments" | "ledger" | "reconciliation" | "tieout" | "payroll" | "playbooks" | "integrations" | "accounting";
+export type View = "overview" | "activity" | "ledger" | "reconciliation" | "workflows" | "connections";
 type NavItem = { id: View; label: string; icon: React.ComponentType };
 const NAV: { group: string; items: NavItem[] }[] = [
-  { group: "Application", items: [
+  { group: "Demo", items: [
     { id: "overview", label: "Overview", icon: LayoutDashboard },
-    { id: "customers", label: "Customers", icon: Users },
-    { id: "payments", label: "Payments", icon: CreditCard },
+    { id: "activity", label: "Activity", icon: Users },
+    { id: "workflows", label: "Workflows", icon: Workflow },
   ] },
   { group: "Formance", items: [
     { id: "ledger", label: "Ledger", icon: BookOpenText },
     { id: "reconciliation", label: "Reconciliation", icon: GitCompareArrows },
-    { id: "tieout", label: "Tie-out", icon: Scale },
-  ] },
-  { group: "Workflows", items: [
-    { id: "payroll", label: "Payroll", icon: Wallet },
-    { id: "playbooks", label: "Playbooks", icon: Workflow },
-    { id: "capabilities", label: "Capabilities", icon: BadgeCheck },
-  ] },
-  { group: "Connect", items: [
-    { id: "integrations", label: "Integrations", icon: Cable },
-    { id: "accounting", label: "Accounting", icon: Landmark },
+    { id: "connections", label: "Connections", icon: Cable },
   ] },
 ];
+/** Older deep links (and in-app "Open" links) land on the screen + tab that now hosts them. */
+const ALIASES: Record<string, [View, string?]> = {
+  customers: ["activity", "customers"],
+  payments: ["activity", "cards"],
+  cards: ["activity", "cards"],
+  transfers: ["activity", "transfers"],
+  orders: ["activity", "orders"],
+  tieout: ["reconciliation", "tieout"],
+  payroll: ["workflows", "payroll"],
+  playbooks: ["workflows", "playbook"],
+  integrations: ["connections", "integrations"],
+  accounting: ["connections", "accounting"],
+  capabilities: ["overview"],
+};
 const ALL: NavItem[] = NAV.flatMap((g) => g.items);
 
 export function AppShell() {
@@ -100,19 +96,24 @@ export function AppShell() {
   const readOnly = !access.canEdit;
   const lastClient = useRef<{ id: string; name: string; segment: string } | null>(null);
   const [view, setView] = useState<View>("overview");
+  const [tab, setTab] = useState("");
   const [filter, setFilter] = useState("");
   const [working, setWorking] = useState(false);
   const [newClient, setNewClient] = useState(false);
 
-  useEffect(() => {
-    const h = window.location.hash.slice(1) as View;
-    if (ALL.some((i) => i.id === h)) setView(h);
-  }, []);
-  const go = (v: View, f?: string) => {
+  const go = (target: string, f?: string) => {
+    const [v, t] = ALIASES[target] ?? [target as View];
+    if (!ALL.some((i) => i.id === v)) return;
     setView(v);
+    setTab(t ?? "");
     if (f !== undefined) setFilter(f);
-    window.history.replaceState(null, "", `#${v}`);
+    window.history.replaceState(null, "", `${window.location.search}#${t ? `${v}/${t}` : v}`);
   };
+  useEffect(() => {
+    const [v, t] = window.location.hash.slice(1).split("/");
+    if (v) go(t ? v : v, undefined);
+    if (t) setTab(t);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const open = sim?.reconStats().open ?? 0;
   const pending = sim?.s.requests.filter((r) => r.status === "pending").length ?? 0;
@@ -186,7 +187,7 @@ export function AppShell() {
                         <span>{item.label}</span>
                       </SidebarMenuButton>
                       {item.id === "reconciliation" && open > 0 && <SidebarMenuBadge className="text-red-600">{open}</SidebarMenuBadge>}
-                      {item.id === "accounting" && drafts > 0 && <SidebarMenuBadge>{drafts}</SidebarMenuBadge>}
+                      {item.id === "connections" && drafts > 0 && <SidebarMenuBadge>{drafts}</SidebarMenuBadge>}
                     </SidebarMenuItem>
                   ))}
                 </SidebarMenu>
@@ -291,17 +292,12 @@ export function AppShell() {
             </div>
           ) : (
             <>
-              {view === "capabilities" && <Capabilities sim={sim} go={go} storeKind={storeKind} readOnly={readOnly} />}
-              {view === "overview" && <Overview sim={sim} />}
-              {view === "customers" && <Customers sim={sim} />}
-              {view === "payments" && <Payments sim={sim} />}
+              {view === "overview" && <Home sim={sim} go={go} readOnly={readOnly} />}
+              {view === "activity" && <Activity sim={sim} go={go} tab={tab} setTab={setTab} />}
               {view === "ledger" && <Ledger sim={sim} filter={filter} setFilter={setFilter} />}
-              {view === "reconciliation" && <Reconciliation sim={sim} />}
-              {view === "tieout" && <TieOut sim={sim} go={go} />}
-              {view === "payroll" && <Payroll sim={sim} go={go} />}
-              {view === "playbooks" && <Playbooks sim={sim} go={go} />}
-              {view === "integrations" && <Integrations sim={sim} />}
-              {view === "accounting" && <Accounting sim={sim} go={go} />}
+              {view === "reconciliation" && <ReconSection sim={sim} go={go} tab={tab} setTab={setTab} />}
+              {view === "workflows" && <WorkflowsSection sim={sim} go={go} tab={tab} setTab={setTab} />}
+              {view === "connections" && <Connections sim={sim} go={go} tab={tab} setTab={setTab} />}
             </>
           )}
         </div>

@@ -3,7 +3,6 @@
 import { Fragment, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, Send, Zap } from "lucide-react";
 import type { ClientSim } from "@/components/store";
-import type { View } from "@/components/app-shell";
 import { toMinor } from "@/lib/ledger";
 import { call, USDC } from "@/lib/sim";
 import { tieOut, type TieStatus } from "@/lib/tieout";
@@ -17,7 +16,7 @@ import { cn } from "@/lib/utils";
 
 const TONE: Record<TieStatus, string> = { matched: "settled", "in flight": "pending", unposted: "unposted", break: "open" };
 
-export function TieOut({ sim, go }: { sim: ClientSim; go: (v: View, filter?: string) => void }) {
+export function TieOut({ sim, go }: { sim: ClientSim; go: (v: string, filter?: string) => void }) {
   const [onlyChain, setOnlyChain] = useState(true);
   const [open, setOpen] = useState<string | null>(null);
   const [posting, setPosting] = useState(false);

@@ -6,7 +6,6 @@ import { ChevronRight, ExternalLink, Loader2, Play, RefreshCw } from "lucide-rea
 import { formatAmount } from "@/lib/ledger";
 import { INTEGRATIONS } from "@/lib/clients";
 import { confirmations, PAYROLL_FEE, USD } from "@/lib/sim";
-import type { View } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -23,7 +22,7 @@ function period() {
   return `${f(start)} – ${f(end)}`;
 }
 
-export function Payroll({ sim, go }: { sim: ClientSim; go: (v: View, filter?: string) => void }) {
+export function Payroll({ sim, go }: { sim: ClientSim; go: (v: string, filter?: string) => void }) {
   const { employers, payrollRuns, records, journals, block } = sim.s;
   const source = sim.connected("payroll");
   const gl = sim.connected("accounting");

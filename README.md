@@ -6,23 +6,18 @@ Every button writes **real double-entry transactions**: money moves between cust
 
 ## Views
 
-Left sidebar, grouped by layer. A client switcher at the top holds one workspace per target account
-(Toku, Custodia, MoonPay, Rail, M0, KOHO, Reap, Crypto Finance) plus any you create. Each workspace has its own
-ledger, sample customers, payroll employers and connected integrations.
+Six screens. The client switcher at the top of the sidebar holds one workspace per target account plus any you create.
 
-| Group | View | Contents |
-|---|---|---|
-| Application | Overview | Totals, balances by asset, recent requests and transactions |
-| | Customers | Multi-select table with live balances; batch operations; onboarding sheet (KYC/KYB → ledger account → funding); request log with loaders |
-| | Payments | Card authorizations (settle / void / refund) and provider transfers with testnet confirmations |
-| Formance | Ledger | Transactions (postings, Numscript, metadata, revert), accounts, hash-chained logs; filter by account, reference, `#tx` or run id |
-| | Reconciliation | Ledger vs provider exceptions, failure injection, resolution via new transactions |
-| Workflows | Payroll | Payroll system (Rippling / Gusto / Deel, mock) → funding → atomic payroll run → USDC (Base Sepolia, simulated) and ACH payouts → journal entry to the accounting system |
-| | Playbooks | P1 account flows step by step, balance changes per account, invariant checks |
-| Connect | Integrations | Payroll and accounting connections (sandbox or live), money-movement rails |
-| | Accounting | Journal entries and push status, unposted preview, chart of accounts with ledger-vs-GL reconciliation |
+| Screen | What it shows |
+|---|---|
+| **Overview** | **Flow**: the selected request moving through Request → Ledger → Rail/Chain → Reconciliation → Books, with the money movement drawn account to account. **Formance modules**: 12 tiles with live evidence, Open and Docs links, and **Prove it live**. **Live feed**: click any request to trace it |
+| **Activity** | Customers (batch operations, onboarding, Kraken trades) with the same flow + feed; Cards (type-to-confirm settle/void/refund), Transfers, Exchange orders |
+| **Workflows** | The client's playbook and the payroll run, with the matching Formance cookbook recipe |
+| **Ledger** | Transactions (postings, Numscript, trace, revert), accounts, hash-chained logs |
+| **Reconciliation** | Exceptions with failure injection and resolution; Ledger ↔ chain ↔ books tie-out |
+| **Connections** | Formance stack + Generic connector endpoint, payroll/accounting systems, blockchain wallet, rails; journal entries and chart of accounts |
 
-**Simulate** (top right) generates sample transactions or runs live traffic.
+**Simulate** (top right, presenters) generates traffic shaped to the client's business model.
 
 ## Accounting bridge
 

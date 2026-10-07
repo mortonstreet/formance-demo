@@ -5,7 +5,6 @@ import { Fragment, useState } from "react";
 import { ChevronRight, ExternalLink, Loader2, Send } from "lucide-react";
 import { buildJournal, usd, type JournalLine } from "@/lib/accounting";
 import { INTEGRATIONS } from "@/lib/clients";
-import type { View } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -48,7 +47,7 @@ export function LinesTable({ lines }: { lines: JournalLine[] }) {
   );
 }
 
-export function Accounting({ sim, go }: { sim: ClientSim; go: (v: View, filter?: string) => void }) {
+export function Accounting({ sim, go }: { sim: ClientSim; go: (v: string, filter?: string) => void }) {
   const { journals, ledger } = sim.s;
   const [open, setOpen] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);

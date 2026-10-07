@@ -12,7 +12,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Initials, Money, RequestsTable, Section } from "@/components/shared";
+import { Initials, Money, Section } from "@/components/shared";
+import { LiveFlow } from "@/components/flow";
 
 const OPS = [
   { id: "deposit", label: "Deposit" },
@@ -34,7 +35,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-export function Customers({ sim }: { sim: ClientSim }) {
+export function Customers({ sim, go }: { sim: ClientSim; go: (v: string, f?: string) => void }) {
   const { users, ledger, requests } = sim.s;
   const [selected, setSelected] = useState<string[]>(users[0] ? [users[0].id] : []);
   const [op, setOp] = useState<Op>("deposit");
@@ -204,9 +205,7 @@ export function Customers({ sim }: { sim: ClientSim }) {
 
       <NewCustomerSheet sim={sim} open={onboarding} onOpenChange={setOnboarding} onCreated={(id) => setSelected([id])} />
 
-      <Section title="Requests" action={<span className="text-xs text-muted-foreground">{requests.filter((r) => r.status === "pending").length} pending · {requests.length} total</span>}>
-        <RequestsTable requests={requests} />
-      </Section>
+      <LiveFlow sim={sim} go={go} limit={15} />
     </div>
   );
 }

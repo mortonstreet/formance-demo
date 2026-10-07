@@ -6,7 +6,6 @@ import { toMinor } from "@/lib/ledger";
 import { call, USD, USDC } from "@/lib/sim";
 import { ArrowRight, ExternalLink } from "lucide-react";
 import type { ClientSim } from "@/components/store";
-import type { View } from "@/components/app-shell";
 import { trialBalance } from "@/lib/ledger";
 import { tieOut } from "@/lib/tieout";
 import { Button } from "@/components/ui/button";
@@ -17,7 +16,7 @@ import { cn } from "@/lib/utils";
 const DOCS = "https://docs.formance.com";
 
 // Formance cookbook recipes that match each target account's business model.
-const RECIPES: Record<string, [string, string][]> = {
+export const RECIPES: Record<string, [string, string][]> = {
   toku: [["Stablecoin on-ramp & off-ramp", "/examples/advanced/stablecoin-operations"], ["Omnibus account management", "/examples/advanced/omnibus"]],
   custodia: [["Stablecoin issuer", "/examples/advanced/stablecoin-issuer"], ["Omnibus account management", "/examples/advanced/omnibus"]],
   moonpay: [["Stablecoin on-ramp & off-ramp", "/examples/advanced/stablecoin-operations"]],
@@ -28,17 +27,11 @@ const RECIPES: Record<string, [string, string][]> = {
   "crypto-finance": [["Crypto custody", "/examples/advanced/crypto-custody"]],
 };
 
-type Row = { module: string; capability: string; question: string; evidence: string; proven: boolean; view: View; filter?: string; docs: string; prove?: () => Promise<unknown> };
+type Row = { module: string; capability: string; question: string; evidence: string; proven: boolean; view: string; filter?: string; docs: string; prove?: () => Promise<unknown> };
 
-export function Capabilities({ sim, go, storeKind, readOnly }: { sim: ClientSim; go: (v: View, filter?: string) => void; storeKind: "supabase" | "memory"; readOnly: boolean }) {
+export function Modules({ sim, go, readOnly }: { sim: ClientSim; go: (v: string, filter?: string) => void; readOnly: boolean }) {
   const [running, setRunning] = useState<string | null>(null);
   const s = sim.s;
-  const [chain, setChain] = useState<{ token?: string | null; funded?: boolean; address?: string; explorer?: { address: string } } | null>(null);
-  const [formance, setFormance] = useState<{ configured: boolean; connector: boolean } | null>(null);
-  useEffect(() => {
-    fetch("/api/chain").then((r) => r.json()).then(setChain).catch(() => undefined);
-    fetch("/api/formance").then((r) => r.json()).then(setFormance).catch(() => undefined);
-  }, []);
 
   const txs = s.ledger.txs;
   const tb = trialBalance(s.ledger);
@@ -61,7 +54,6 @@ export function Capabilities({ sim, go, storeKind, readOnly }: { sim: ClientSim;
   const accounts = Object.keys(s.ledger.balances).length;
   const orders = s.records.filter((r) => r.order).length;
   const partials = s.records.filter((r) => r.order && r.order.volumeExec !== r.order.volume).length;
-  const live = Boolean(chain?.token);
 
   const u = s.users[0];
   const emp = s.employers[0];
@@ -87,10 +79,9 @@ export function Capabilities({ sim, go, storeKind, readOnly }: { sim: ClientSim;
     { module: "Ledger", capability: "Idempotency & references", question: "Does a retried webhook double-credit?", evidence: `${referenced} transactions keyed by reference, ${dupes} duplicate${dupes === 1 ? "" : "s"} blocked`, proven: dupes > 0, view: "reconciliation", docs: "/v3.2/modules/ledger/working-with/idempotency", prove: P.dupe },
     { module: "Ledger", capability: "Immutable history & reverts", question: "Can anyone quietly edit the books?", evidence: `${s.ledger.logs.length} hash-chained log entries, ${reverted} reverted by compensating transactions`, proven: s.ledger.logs.length > 0, view: "ledger", docs: "/v3.2/modules/ledger/working-with/reverting-transactions" },
     { module: "Ledger", capability: "Metadata", question: "Can every entry be traced to its source?", evidence: `${hashed} transactions carry a chain hash or on-chain reference`, proven: hashed > 0, view: "ledger", filter: "base-sepolia", docs: "/modules/numscript/reference/metadata", prove: P.chain },
-    { module: "Payments", capability: "Connectors, one payments model", question: "What does adding a provider cost?", evidence: `${s.providers.filter((p) => p.enabled).length} rails active, ${s.records.length} provider records${formance?.connector ? ", Generic connector endpoint live" : ""}`, proven: s.records.length > 0, view: "integrations", docs: "/modules/payments/connectors" },
-    { module: "Payments", capability: "Exchange ledgering (Kraken Pro)", question: "How do exchange orders, fees and asset legs hit the books?", evidence: orders ? `${orders} Kraken orders posted as atomic multi-leg transactions${partials ? `, ${partials} partial fill${partials === 1 ? "" : "s"} caught` : ""}` : "No orders yet", proven: orders > 0, view: "payments", docs: "/v3.2/modules/payments/connectors/exchange/krakenpro", prove: P.trade },
+    { module: "Payments", capability: "Connectors & exchanges", question: "What does adding a provider or exchange cost?", evidence: `${s.providers.filter((p) => p.enabled).length} rails active, ${s.records.length} provider records${orders ? `, ${orders} Kraken orders as atomic multi-leg transactions${partials ? ` (${partials} partial fill${partials === 1 ? "" : "s"} caught)` : ""}` : ""}`, proven: s.records.length > 0 && orders > 0, view: "orders", docs: "/modules/payments/connectors", prove: P.trade },
     { module: "Reconciliation", capability: "Ledger vs provider matching", question: "Who finds the $150 before finance does?", evidence: `${stats.matched}/${stats.total} matched, ${stats.open} open, ${resolved} resolved with new transactions`, proven: stats.total > 0, view: "reconciliation", docs: "/v3.2/modules/reconciliation", prove: P.recon },
-    { module: "Reconciliation", capability: "Ledger ↔ chain ↔ GL tie-out", question: "Does on-chain match internal balances and the books?", evidence: `${tied}/${ties.length} on-chain movements tied out${live ? " against Base Sepolia" : " (simulated chain)"}`, proven: tied > 0, view: "tieout", docs: "/examples/advanced/stablecoin-operations", prove: P.payroll },
+    { module: "Reconciliation", capability: "Ledger ↔ chain ↔ GL tie-out", question: "Does on-chain match internal balances and the books?", evidence: `${tied}/${ties.length} on-chain movements tied out${ties.some((r) => r.record.chain?.live) ? " against Base Sepolia" : " (simulated chain)"}`, proven: tied > 0, view: "tieout", docs: "/examples/advanced/stablecoin-operations", prove: P.payroll },
     { module: "Flows", capability: "Multi-step orchestration", question: "Can a payroll run be retried safely end to end?", evidence: `${runs} payroll run${runs === 1 ? "" : "s"} completed (fund → atomic run → payouts → settle)`, proven: runs > 0, view: "payroll", docs: "/modules/flows", prove: P.payroll },
     { module: "Export", capability: "Journal entries to the GL", question: "How does this reach NetSuite or QuickBooks?", evidence: `${posted.length} balanced journal entr${posted.length === 1 ? "y" : "ies"} posted${sim.connected("accounting") ? ` to ${sim.connected("accounting")!.def.name}` : ""}`, proven: posted.length > 0, view: "accounting", docs: "/manage/events/streaming", prove: P.journal },
   ];
@@ -110,95 +101,41 @@ export function Capabilities({ sim, go, storeKind, readOnly }: { sim: ClientSim;
     setRunning(null);
   }
 
-  const recipes = RECIPES[s.client.playbookId ?? ""] ?? [];
   const proven = rows.filter((r) => r.proven).length;
 
-  const runtime: [string, string, string, string][] = [
-    ["App", "Hosted", "Vercel · formance-demo.vercel.app", "live"],
-    ["State", storeKind === "supabase" ? "Persisted" : "In memory", storeKind === "supabase" ? "Supabase Postgres · per-workspace" : "Server memory", storeKind === "supabase" ? "live" : "pending"],
-    ["Ledger", s.remote.enabled ? "Formance stack" : "Built-in engine", s.remote.enabled ? `ledger ${s.remote.ledger}` : formance?.configured ? "Formance stack available in engine menu" : "Formance Ledger v2 semantics · connect a stack for real Formance IDs", s.remote.enabled ? "live" : "sandbox"],
-    ["Chain", live ? "Base Sepolia" : "Simulated", live ? `token ${chain?.token?.slice(0, 10)}…` : chain?.funded ? "Wallet funded, deploy token in Integrations" : `Fund ${chain?.address?.slice(0, 10) ?? "wallet"}… with Base Sepolia ETH`, live ? "live" : "pending"],
-  ];
-
   return (
-    <div className="flex flex-col gap-4">
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
-        <Section title={`${s.client.name} · ${s.client.segment}`} action={<span className="font-mono text-xs text-muted-foreground">{proven}/{rows.length} shown live</span>}>
-          {recipes.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2 px-4 py-3 text-xs">
-              <span className="text-muted-foreground">Formance recipe for {s.client.segment.toLowerCase()}:</span>
-              {recipes.map(([name, path]) => (
-                <a key={path} href={DOCS + path} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-[4px] border px-2 py-1 hover:bg-muted">
-                  {name} <ExternalLink className="size-3" />
-                </a>
-              ))}
-            </div>
-          )}
-        </Section>
-        <Section title="Running on">
-          <Table>
-            <TableBody>
-              {runtime.map(([k, mode, detail, st]) => (
-                <TableRow key={k}>
-                  <TableCell className="pl-4 text-muted-foreground">{k}</TableCell>
-                  <TableCell className="whitespace-normal">
-                    <div className="text-sm">{mode}</div>
-                    <div className="text-xs text-muted-foreground">{detail}</div>
-                  </TableCell>
-                  <TableCell className="pr-4 text-right"><Status s={st} /></TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </Section>
-      </div>
-
-      <Section
-        title="Capabilities, proven in this workspace"
-        action={
-          !readOnly && (
+    <Section
+      title="Formance modules"
+      action={
+        <div className="flex items-center gap-3">
+          <span className="font-mono text-xs text-muted-foreground">{proven}/{rows.length} shown live</span>
+          {!readOnly && (
             <Button size="sm" onClick={proveAll} disabled={running !== null || !u}>
               {running ? <Loader2 className="animate-spin" /> : <Play />} {running ? "Running" : "Prove it live"}
             </Button>
-          )
-        }
-      >
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="pl-4">Module</TableHead>
-              <TableHead>Capability</TableHead>
-              <TableHead>Buyer question</TableHead>
-              <TableHead>Live evidence</TableHead>
-              <TableHead className="pr-4 text-right">Show</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((r) => (
-              <TableRow key={r.capability}>
-                <TableCell className="pl-4 text-muted-foreground">{r.module}</TableCell>
-                <TableCell>
-                  <a href={DOCS + r.docs} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium hover:underline">
-                    {r.capability} <ExternalLink className="size-3 text-muted-foreground" />
-                  </a>
-                </TableCell>
-                <TableCell className="whitespace-normal text-muted-foreground">{r.question}</TableCell>
-                <TableCell className="whitespace-normal">
-                  <span className="inline-flex items-center gap-2">
-                    {running === r.capability ? <Loader2 className="size-3 shrink-0 animate-spin text-amber-600" /> : <span className={cn("size-2 shrink-0 rounded-full", r.proven ? "bg-emerald-500" : "bg-neutral-300")} />}
-                    <span className="font-mono text-xs">{r.evidence}</span>
-                  </span>
-                </TableCell>
-                <TableCell className="pr-4 text-right">
-                  <Button size="xs" variant="ghost" onClick={() => go(r.view, r.filter)}>
-                    Open <ArrowRight />
-                  </Button>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </Section>
-    </div>
+          )}
+        </div>
+      }
+    >
+      <div className="grid gap-px bg-border sm:grid-cols-2 xl:grid-cols-4">
+        {rows.map((r) => (
+          <div key={r.capability} className="flex flex-col gap-1.5 bg-card px-4 py-3">
+            <div className="flex items-center gap-2">
+              {running === r.capability ? <Loader2 className="size-3 shrink-0 animate-spin text-amber-600" /> : <span className={cn("size-2 shrink-0 rounded-full", r.proven ? "bg-emerald-500" : "bg-neutral-300")} />}
+              <span className="truncate text-sm font-medium">{r.capability}</span>
+            </div>
+            <div className="line-clamp-2 min-h-8 font-mono text-[11px] leading-4 text-muted-foreground">{r.evidence}</div>
+            <div className="flex items-center gap-3 text-xs">
+              <button className="inline-flex items-center gap-1 hover:underline" onClick={() => go(r.view, r.filter)}>
+                Open <ArrowRight className="size-3" />
+              </button>
+              <a href={DOCS + r.docs} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-muted-foreground hover:underline">
+                Docs <ExternalLink className="size-3" />
+              </a>
+            </div>
+          </div>
+        ))}
+      </div>
+    </Section>
   );
 }

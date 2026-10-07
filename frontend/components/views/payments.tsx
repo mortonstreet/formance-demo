@@ -7,10 +7,9 @@ import { formatAmount } from "@/lib/ledger";
 import { ConfirmDialog, type ConfirmRequest } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ChainRef, Empty, Money, Section, Status, short, time } from "@/components/shared";
 
-export function Payments({ sim }: { sim: ClientSim }) {
+export function Payments({ sim, only }: { sim: ClientSim; only: "cards" | "transfers" | "orders" }) {
   const { holds, records, users, block } = sim.s;
   const name = (uid: string) => users.find((u) => u.id === uid)?.name ?? uid;
   const owner = (account?: string) => users.find((u) => account?.includes(`:${u.id}:`))?.name ?? account?.split(":")[0] ?? "—";
@@ -51,14 +50,9 @@ export function Payments({ sim }: { sim: ClientSim }) {
   }
 
   return (
-    <Tabs defaultValue="cards" className="gap-4">
-      <TabsList>
-        <TabsTrigger value="cards">Card authorizations</TabsTrigger>
-        <TabsTrigger value="transfers">Provider transfers</TabsTrigger>
-        <TabsTrigger value="orders">Exchange orders</TabsTrigger>
-      </TabsList>
+    <>
 
-      <TabsContent value="cards">
+      {only === "cards" && (
         <Section title="Card authorizations" action={<span className="text-xs text-muted-foreground">{holds.filter((h) => h.status === "AUTHORIZED").length} open</span>}>
           <Table>
             <TableHeader>
@@ -102,9 +96,9 @@ export function Payments({ sim }: { sim: ClientSim }) {
             </TableBody>
           </Table>
         </Section>
-      </TabsContent>
+      )}
 
-      <TabsContent value="transfers">
+      {only === "transfers" && (
         <Section title="Provider transfers" action={<span className="font-mono text-xs text-muted-foreground">block {block.toLocaleString()}</span>}>
           <Table>
             <TableHeader>
@@ -141,8 +135,8 @@ export function Payments({ sim }: { sim: ClientSim }) {
             </TableBody>
           </Table>
         </Section>
-      </TabsContent>
-      <TabsContent value="orders">
+      )}
+      {only === "orders" && (
         <Section title="Kraken Pro orders" action={<span className="text-xs text-muted-foreground">Fields synced by the Formance Kraken Pro connector: vol_exec, cost, fee</span>}>
           <Table>
             <TableHeader>
@@ -187,8 +181,8 @@ export function Payments({ sim }: { sim: ClientSim }) {
             </TableBody>
           </Table>
         </Section>
-      </TabsContent>
+      )}
       <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />
-    </Tabs>
+    </>
   );
 }

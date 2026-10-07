@@ -6,7 +6,6 @@ import { ChevronRight, Loader2, Play } from "lucide-react";
 import { PLAYBOOKS, type Invariant } from "@/lib/scenarios";
 import { LedgerError, code, type Tx } from "@/lib/ledger";
 import type { Sim, ScenarioStep } from "@/lib/sim";
-import type { View } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -17,7 +16,7 @@ import { cn } from "@/lib/utils";
 
 type Row = { step: ScenarioStep; status: "queued" | "pending" | "posted" | "rejected"; tx?: Tx; error?: string };
 
-export function Playbooks({ sim, go }: { sim: ClientSim; go: (v: View, filter?: string) => void }) {
+export function Playbooks({ sim, go }: { sim: ClientSim; go: (v: string, filter?: string) => void }) {
   const [id, setId] = useState(PLAYBOOKS.find((p) => p.id === sim.s.client.playbookId)?.id ?? PLAYBOOKS[0].id);
   const [before, setBefore] = useState<Record<string, Record<string, number>>>({});
   const pb = PLAYBOOKS.find((p) => p.id === id)!;

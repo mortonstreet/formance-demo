@@ -102,7 +102,7 @@ export function short(ref?: string) {
   return ref.length > 18 ? `${ref.slice(0, 10)}…${ref.slice(-4)}` : ref;
 }
 
-export function RequestsTable({ requests, limit = 50 }: { requests: Request[]; limit?: number }) {
+export function RequestsTable({ requests, limit = 50, selectedId, onSelect }: { requests: Request[]; limit?: number; selectedId?: string; onSelect?: (id: string) => void }) {
   return (
     <Table>
       <TableHeader>
@@ -121,7 +121,12 @@ export function RequestsTable({ requests, limit = 50 }: { requests: Request[]; l
       <TableBody>
         {requests.length === 0 && <Empty cols={9} text="No requests" />}
         {requests.slice(0, limit).map((r) => (
-          <TableRow key={r.id} className={cn(r.status === "pending" && "bg-amber-50/40")}>
+          <TableRow
+            key={r.id}
+            data-state={selectedId === r.id ? "selected" : undefined}
+            onClick={onSelect ? () => onSelect(r.id) : undefined}
+            className={cn(r.status === "pending" && "bg-amber-50/40", onSelect && "cursor-pointer")}
+          >
             <TableCell className="pl-4 font-mono text-xs text-muted-foreground">{r.id}</TableCell>
             <TableCell className="font-mono text-xs text-muted-foreground">{time(r.at)}</TableCell>
             <TableCell>{r.customer}</TableCell>

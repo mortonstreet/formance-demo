@@ -74,7 +74,19 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           if (!pb) throw new HttpError(400, "unknown playbook");
           const steps = pb.steps(Number(body.amount), pb.id);
           const index = Number(body.index);
-          const tx = await sim.runScenarioStep(steps[index], { runId: String(body.runId), index, accountId: pb.id, mismatch: Boolean(body.mismatch) });
+          const step = steps[index];
+          const [row] = await sim.submit([
+            {
+              customer: pb.name,
+              op: step.title,
+              rail: step.external?.provider ?? "Ledger",
+              amount: step.external?.amount ?? step.postings[0]?.amount,
+              asset: step.external?.asset ?? step.postings[0]?.asset,
+              run: () => sim.runScenarioStep(step, { runId: String(body.runId), index, accountId: pb.id, mismatch: Boolean(body.mismatch) }),
+            },
+          ]);
+          if (row.status === "rejected") throw new HttpError(422, row.error ?? "rejected");
+          const tx = sim.s.ledger.txs[row.txIds[0]];
           return { tx, invariants: index === steps.length - 1 ? pb.invariants?.(sim.s.ledger, pb.id) ?? [] : undefined };
         }
         case "reset": {
