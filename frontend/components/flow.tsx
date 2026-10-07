@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { ArrowRight, Check, Loader2, X } from "lucide-react";
 import type { ClientSim } from "@/components/store";
 import { code, formatAmount, type Posting } from "@/lib/ledger";
@@ -110,7 +110,7 @@ function Dot({ state, n }: { state: StageState; n: number }) {
 }
 
 function Pipeline({ sim, r, go }: { sim: ClientSim; r: Request; go: (v: string, f?: string) => void }) {
-  const { stages, postings, txIds } = stagesFor(sim, r);
+  const { stages, txIds } = stagesFor(sim, r);
   const [posting, setPosting] = useState(false);
   const canPost = stages[4].state === "idle" && txIds.length > 0 && sim.connected("accounting");
   return (
@@ -148,37 +148,28 @@ function Pipeline({ sim, r, go }: { sim: ClientSim; r: Request; go: (v: string, 
           </Fragment>
         ))}
       </div>
-      {postings.length > 0 && (
-        <div className="border-t bg-muted/20 px-4 py-3">
-          <div className="mb-2 flex items-center justify-between text-xs text-muted-foreground">
-            <span>Money movement</span>
-            <button className="hover:underline" onClick={() => go("ledger", `#${txIds[0]}`)}>Open in ledger →</button>
-          </div>
-          <div className="grid gap-1.5">
-            {postings.map((p, i) => (
-              <div key={i} className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
-                <span className={cn("truncate rounded-[6px] border bg-background px-2 py-1 text-right font-mono text-xs", p.source === "world" && "text-amber-700")}>@{p.source}</span>
-                <span className="flex items-center gap-1 px-1 font-mono text-xs whitespace-nowrap">
-                  <Money v={p.amount} asset={p.asset} /> <ArrowRight className="size-3.5 text-muted-foreground" />
-                </span>
-                <span className={cn("truncate rounded-[6px] border bg-background px-2 py-1 font-mono text-xs", p.destination === "world" && "text-amber-700")}>@{p.destination}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+      {txIds.length > 0 && <MovementDetail sim={sim} txIds={txIds} go={go} />}
     </div>
   );
 }
 
 /** The centralized view: the selected request flowing through every layer, above a clickable live feed. */
+// Selection survives switching screens (Overview ↔ Activity) for the session.
+const pinned = { id: null as string | null };
+
 export function LiveFlow({ sim, go, limit = 20, middle }: { sim: ClientSim; go: (v: string, f?: string) => void; limit?: number; middle?: React.ReactNode }) {
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelectedState] = useState<string | null>(pinned.id);
+  const top = useRef<HTMLDivElement>(null);
+  const setSelected = (id: string | null) => {
+    pinned.id = id;
+    setSelectedState(id);
+    if (id) top.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
   const reqs = sim.s.requests;
   const current = (selected && reqs.find((r) => r.id === selected)) || reqs[0];
   const following = !selected || current?.id !== selected;
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex scroll-mt-20 flex-col gap-4" ref={top}>
       <Section
         title="Flow"
         action={
@@ -195,6 +186,150 @@ export function LiveFlow({ sim, go, limit = 20, middle }: { sim: ClientSim; go: 
       <Section title="Live feed" action={<span className="text-xs text-muted-foreground">{reqs.filter((r) => r.status === "pending").length} pending · {reqs.length} total</span>}>
         <RequestsTable requests={reqs} limit={limit} selectedId={current?.id} onSelect={setSelected} />
       </Section>
+    </div>
+  );
+}
+
+/* ---------- money movement: who was debited, who was credited, through which infrastructure ---------- */
+
+type Label = { title: string; sub: string; external?: boolean };
+
+function labelFor(sim: ClientSim, account: string, providerName?: string): Label {
+  const s = sim.s;
+  if (account === "world") return { title: providerName ?? "External", sub: "outside the platform", external: true };
+  const seg = account.split(":");
+  const user = s.users.find((u) => account.startsWith(`users:${u.id}:`));
+  if (user) return { title: user.name, sub: account.endsWith(":card:holds") ? "card holds (pending)" : "customer wallet" };
+  if (seg[0] === "payroll" && seg[1] === "employees") {
+    const emp = s.employers.find((e) => e.id === seg[2]);
+    const person = emp?.employees.find((x) => x.id.replace("_", "-") === seg[3]);
+    return { title: person?.name ?? seg[3], sub: `${emp?.name ?? seg[2]} employee · ${seg[4]?.toUpperCase()}` };
+  }
+  if (seg[0] === "payroll" && seg[1] === "employers") return { title: s.employers.find((e) => e.id === seg[2])?.name ?? seg[2], sub: "employer payroll funds" };
+  const known: Record<string, string> = {
+    "platform:fx:liquidity": "FX liquidity pool",
+    "platform:treasury:operating": "Operating treasury",
+    "payroll:treasury:usdc": "USDC payroll treasury",
+    "payroll:fx:usd": "Payroll FX (USD side)",
+    "payroll:revenue:fees": "Payroll fee revenue",
+    "networks:visa:payable": "Visa settlement payable",
+    "exchanges:kraken:fees": "Kraken trading fees",
+  };
+  if (known[account]) return { title: known[account], sub: "platform" };
+  if (seg[0] === "exchanges") return { title: `Kraken · ${seg[2]?.toUpperCase()} balance`, sub: "exchange account" };
+  if (account.includes(":in-flight")) return { title: `In flight · ${s.providers.find((p) => p.id === seg[2])?.name ?? seg[2]}`, sub: "awaiting rail confirmation" };
+  if (seg[1] === "revenue") return { title: `Revenue · ${seg.slice(2).join(" ")}`, sub: "platform income" };
+  if (seg[1] === "suspense") return { title: "Suspense", sub: `receivable from ${seg[2]}` };
+  if (seg[1] === "expenses") return { title: `Expense · ${seg.slice(2).join(" ")}`, sub: "platform cost" };
+  return { title: seg.slice(-2).join(" · "), sub: seg[0] };
+}
+
+function AccountCell({ l, account }: { l: Label; account: string }) {
+  return (
+    <div className="min-w-0">
+      <div className={cn("truncate text-sm font-medium", l.external && "text-amber-700")}>{l.title}</div>
+      <div className="truncate font-mono text-[11px] text-muted-foreground" title={`@${account}`}>
+        {l.external ? l.sub : `@${account}`}
+      </div>
+    </div>
+  );
+}
+
+function MovementDetail({ sim, txIds, go }: { sim: ClientSim; txIds: number[]; go: (v: string, f?: string) => void }) {
+  const s = sim.s;
+  const txs = txIds.map((id) => s.ledger.txs[id]).filter(Boolean);
+  const providerOf = (t: (typeof txs)[number]) => {
+    const pid = t.metadata.provider;
+    const name = s.providers.find((p) => p.id === pid)?.name;
+    if (pid === "kraken") return "Market via Kraken";
+    return name;
+  };
+  const recOf = (t: (typeof txs)[number]) => {
+    const ref = t.metadata.provider_ref ?? t.reference?.replace(/:settled$/, "");
+    return ref ? s.records.find((r) => r.ref === ref) : undefined;
+  };
+
+  // Balances replayed up to the last transaction shown, then rolled back by this request's own movements.
+  const last = Math.max(...txIds);
+  const set = new Set(txIds);
+  const bal = new Map<string, number>();
+  const debit = new Map<string, number>();
+  const credit = new Map<string, number>();
+  const key = (a: string, asset: string) => `${a}|${asset}`;
+  for (const t of s.ledger.txs) {
+    if (t.id > last) break;
+    for (const p of t.postings) {
+      bal.set(key(p.source, p.asset), (bal.get(key(p.source, p.asset)) ?? 0) - p.amount);
+      bal.set(key(p.destination, p.asset), (bal.get(key(p.destination, p.asset)) ?? 0) + p.amount);
+      if (set.has(t.id)) {
+        debit.set(key(p.source, p.asset), (debit.get(key(p.source, p.asset)) ?? 0) + p.amount);
+        credit.set(key(p.destination, p.asset), (credit.get(key(p.destination, p.asset)) ?? 0) + p.amount);
+      }
+    }
+  }
+  const touched = Array.from(new Set([...debit.keys(), ...credit.keys()])).filter((k) => !k.startsWith("world|"));
+  const rows = touched.map((k) => {
+    const [account, asset] = k.split("|");
+    const d = debit.get(k) ?? 0;
+    const c = credit.get(k) ?? 0;
+    const after = bal.get(k) ?? 0;
+    return { account, asset, d, c, before: after - c + d, after };
+  });
+
+  return (
+    <div className="border-t">
+      <div className="border-b">
+        <div className="flex items-center justify-between px-4 pt-3 pb-1 text-xs text-muted-foreground">
+          <span>Movements · debit → credit</span>
+          <button className="hover:underline" onClick={() => go("ledger", `#${txIds[0]}`)}>Open in ledger →</button>
+        </div>
+        <div className="divide-y">
+          {txs.flatMap((t) =>
+            t.postings.map((p, i) => {
+              const rec = recOf(t);
+              const ext = providerOf(t);
+              return (
+                <div key={`${t.id}-${i}`} className="grid grid-cols-[28px_minmax(0,1fr)_200px_minmax(0,1fr)] items-center gap-3 px-4 py-2.5">
+                  <span className="font-mono text-[11px] text-muted-foreground">#{t.id}</span>
+                  <AccountCell l={labelFor(sim, p.source, ext)} account={p.source} />
+                  <div className="flex flex-col items-center gap-0.5">
+                    <span className="flex items-center gap-1 font-mono text-xs whitespace-nowrap">
+                      <Money v={p.amount} asset={p.asset} /> <ArrowRight className="size-3.5 text-muted-foreground" />
+                    </span>
+                    {(p.source === "world" || p.destination === "world") && rec?.chain && <ChainRef r={rec} />}
+                  </div>
+                  <AccountCell l={labelFor(sim, p.destination, ext)} account={p.destination} />
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+      <div>
+        <div className="px-4 pt-3 pb-1 text-xs text-muted-foreground">Account impact</div>
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-xs text-muted-foreground">
+              <th className="px-4 py-1.5 text-left font-normal">Account</th>
+              <th className="py-1.5 text-right font-normal">Before</th>
+              <th className="py-1.5 text-right font-normal">Debit</th>
+              <th className="py-1.5 text-right font-normal">Credit</th>
+              <th className="px-4 py-1.5 text-right font-normal">After</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {rows.map((r) => (
+              <tr key={r.account + r.asset}>
+                <td className="w-[40%] max-w-0 px-4 py-2"><AccountCell l={labelFor(sim, r.account)} account={r.account} /></td>
+                <td className="py-2 text-right text-xs"><Money v={r.before} asset={r.asset} className="text-muted-foreground" /></td>
+                <td className="py-2 text-right text-xs">{r.d ? <Money v={-r.d} asset={r.asset} className="text-red-600" /> : <span className="text-muted-foreground">—</span>}</td>
+                <td className="py-2 text-right text-xs">{r.c ? <Money v={r.c} asset={r.asset} className="text-emerald-700" /> : <span className="text-muted-foreground">—</span>}</td>
+                <td className="px-4 py-2 text-right text-xs font-medium"><Money v={r.after} asset={r.asset} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

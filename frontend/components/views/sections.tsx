@@ -5,7 +5,7 @@ import type { ClientSim } from "@/components/store";
 import { LiveFlow } from "@/components/flow";
 import { DemoRun } from "@/components/demo-run";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Modules, RECIPES } from "./capabilities";
+import { RECIPES } from "./capabilities";
 import { Customers } from "./customers";
 import { Payments } from "./payments";
 import { Reconciliation } from "./reconciliation";
@@ -39,7 +39,7 @@ export function Home({ sim, go, readOnly, onReset }: { sim: ClientSim; go: Go; r
   return (
     <div className="flex flex-col gap-4">
       {!readOnly && <DemoRun sim={sim} onReset={onReset} />}
-      <LiveFlow sim={sim} go={go} limit={12} middle={<Modules sim={sim} go={go} readOnly />} />
+      <LiveFlow sim={sim} go={go} limit={25} />
     </div>
   );
 }
