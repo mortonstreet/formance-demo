@@ -5,7 +5,8 @@ import { useState } from "react";
 import { Loader2, Play, Plus } from "lucide-react";
 import { NewCustomerSheet } from "./new-customer";
 import { balanceOf, code, toMinor } from "@/lib/ledger";
-import { acct, call, WALLET_ASSETS, USD, type RequestSpec } from "@/lib/sim";
+import { acct, call, CRYPTO_ASSETS, WALLET_ASSETS, USD, type RequestSpec } from "@/lib/sim";
+import { formatAmount } from "@/lib/ledger";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -19,6 +20,7 @@ const OPS = [
   { id: "send", label: "Transfer" },
   { id: "convert", label: "Convert" },
   { id: "card", label: "Card authorization" },
+  { id: "trade", label: "Trade · Kraken" },
   { id: "fee", label: "Fee" },
 ] as const;
 type Op = (typeof OPS)[number]["id"];
@@ -36,7 +38,7 @@ export function Customers({ sim }: { sim: ClientSim }) {
   const { users, ledger, requests } = sim.s;
   const [selected, setSelected] = useState<string[]>(users[0] ? [users[0].id] : []);
   const [op, setOp] = useState<Op>("deposit");
-  const rails = sim.s.providers.filter((p) => p.enabled && p.kind !== "card");
+  const rails = sim.s.providers.filter((p) => p.enabled && p.kind !== "card" && p.kind !== "exchange");
   const [rail, setRail] = useState(rails[0]?.id ?? "stripe");
   const railAssets = sim.provider(rail)?.assets ?? [USD];
   const [asset, setAsset] = useState(USD);
@@ -46,9 +48,11 @@ export function Customers({ sim }: { sim: ClientSim }) {
   const [amount, setAmount] = useState("1000");
   const [onboarding, setOnboarding] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [side, setSide] = useState<"buy" | "sell">("buy");
+  const [pair, setPair] = useState("BTC/8");
 
   const usesRail = op === "deposit" || op === "withdraw";
-  const assetOptions = usesRail ? railAssets : op === "card" || op === "fee" ? [USD] : WALLET_ASSETS;
+  const assetOptions = usesRail ? railAssets : op === "card" || op === "fee" || op === "trade" ? [USD] : WALLET_ASSETS;
   const effAsset = assetOptions.includes(asset) ? asset : assetOptions[0];
   const n = Number(amount);
   const allSelected = users.length > 0 && selected.length === users.length;
@@ -56,7 +60,7 @@ export function Customers({ sim }: { sim: ClientSim }) {
   async function execute() {
     if (!(n > 0) || selected.length === 0) return;
     setBusy(true);
-    const railName = usesRail ? sim.provider(rail).name : op === "card" ? "Visa" : "Ledger";
+    const railName = usesRail ? sim.provider(rail).name : op === "card" ? "Visa" : op === "trade" ? "Kraken Pro" : "Ledger";
     const specs: RequestSpec[] = selected.map((uid) => {
       const base = { customerId: uid, op: OPS.find((o) => o.id === op)!.label, amount: toMinor(n, effAsset), asset: effAsset, rail: railName };
       switch (op) {
@@ -70,6 +74,8 @@ export function Customers({ sim }: { sim: ClientSim }) {
           return { ...base, op: `Convert → ${code(toAsset)}`, call: call("convert", uid, effAsset, toAsset, n) };
         case "card":
           return { ...base, op: `Card auth · ${merchant}`, call: call("authorize", uid, merchant, n) };
+        case "trade":
+          return { ...base, op: `${side === "buy" ? "Buy" : "Sell"} ${code(pair)} · Kraken`, amount: toMinor(n, USD), asset: USD, call: call("trade", uid, code(pair), side, n) };
         case "fee":
           return { ...base, call: call("chargeFee", uid, n) };
       }
@@ -125,6 +131,25 @@ export function Customers({ sim }: { sim: ClientSim }) {
               </Select>
             </Field>
           )}
+          {op === "trade" && (
+            <>
+              <Field label="Side">
+                <Select value={side} onValueChange={(v) => setSide(v as "buy" | "sell")}>
+                  <SelectTrigger className="w-24 bg-background"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="buy">Buy</SelectItem>
+                    <SelectItem value="sell">Sell</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field label="Pair">
+                <Select value={pair} onValueChange={setPair}>
+                  <SelectTrigger className="w-32 bg-background"><SelectValue /></SelectTrigger>
+                  <SelectContent>{CRYPTO_ASSETS.map((a) => <SelectItem key={a} value={a}>{code(a)}/USD</SelectItem>)}</SelectContent>
+                </Select>
+              </Field>
+            </>
+          )}
           {op === "card" && (
             <Field label="Merchant">
               <Input value={merchant} onChange={(e) => setMerchant(e.target.value)} className="w-44 bg-background" />
@@ -148,6 +173,7 @@ export function Customers({ sim }: { sim: ClientSim }) {
               <TableHead>Type</TableHead>
               <TableHead>Account</TableHead>
               {WALLET_ASSETS.map((a) => <TableHead key={a} className="text-right">{code(a)}</TableHead>)}
+              <TableHead className="text-right">Crypto</TableHead>
               <TableHead className="pr-4 text-right">Card holds</TableHead>
             </TableRow>
           </TableHeader>
@@ -165,6 +191,9 @@ export function Customers({ sim }: { sim: ClientSim }) {
                   <TableCell className="text-muted-foreground capitalize">{u.type ?? "individual"}{u.country ? ` · ${u.country}` : ""}</TableCell>
                   <TableCell className="font-mono text-xs text-muted-foreground">{acct.wallet(u.id)}</TableCell>
                   {WALLET_ASSETS.map((a) => <TableCell key={a} className="text-right"><Money v={balanceOf(ledger, acct.wallet(u.id), a)} asset={a} /></TableCell>)}
+                  <TableCell className="text-right font-mono text-xs tabular-nums">
+                    {CRYPTO_ASSETS.filter((a) => balanceOf(ledger, acct.wallet(u.id), a) > 0).map((a) => formatAmount(balanceOf(ledger, acct.wallet(u.id), a), a)).join(" · ") || <span className="text-muted-foreground">—</span>}
+                  </TableCell>
                   <TableCell className="pr-4 text-right"><Money v={balanceOf(ledger, acct.holds(u.id), USD)} asset={USD} className="text-muted-foreground" /></TableCell>
                 </TableRow>
               );

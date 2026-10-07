@@ -10,8 +10,14 @@ export const USD = "USD/2";
 export const EUR = "EUR/2";
 export const USDC = "USDC/6";
 export const WALLET_ASSETS = [USD, USDC, EUR];
+export const BTC = "BTC/8";
+export const ETH = "ETH/8";
+export const CRYPTO_ASSETS = [BTC, ETH];
+/** Reference prices (USD) the simulated exchange trades around. */
+export const SPOT: Record<string, number> = { BTC: 65_540, ETH: 3_200 };
+export const EXCHANGE_FEE_BPS = 26;
 
-export type ProviderKind = "psp" | "bank" | "chain" | "card";
+export type ProviderKind = "psp" | "bank" | "chain" | "card" | "exchange";
 export type Provider = {
   id: string;
   name: string;
@@ -29,6 +35,7 @@ export const PROVIDER_CATALOG: Provider[] = [
   { id: "wise", name: "Wise", kind: "bank", assets: [EUR, USD], blurb: "EUR collection & payouts", enabled: false },
   { id: "adyen", name: "Adyen", kind: "psp", assets: [USD, EUR], blurb: "Global card acquiring", enabled: false },
   { id: "solana-devnet", name: "Solana Devnet", kind: "chain", assets: [USDC], blurb: "USDC on devnet", enabled: false },
+  { id: "kraken", name: "Kraken Pro", kind: "exchange", assets: [USD, BTC, ETH], blurb: "Orders, conversions, balances", enabled: false },
 ];
 
 export type User = {
@@ -77,6 +84,7 @@ export type ProviderRecord = {
   settleAtBlock?: number;
   dropAtBlock?: number;
   inFlightTxId?: number;
+  order?: { pair: string; side: "buy" | "sell"; volume: number; volumeExec: number; asset: string; price: number; fee: number };
 };
 
 export type ExceptionType = "AMOUNT_MISMATCH" | "MISSING_IN_LEDGER" | "MISSING_AT_PROVIDER" | "DUPLICATE_PREVENTED";
@@ -133,7 +141,7 @@ export type Request = {
 
 /** A serializable command: the client sends it, the server executes it against the tenant's Sim. */
 export type Call = { method: CallMethod; args: unknown[] };
-export const CALLABLE = ["deposit", "send", "convert", "withdraw", "authorize", "settle", "void", "refund", "chargeFee", "resolve", "revertTx"] as const;
+export const CALLABLE = ["deposit", "send", "convert", "withdraw", "authorize", "settle", "void", "refund", "chargeFee", "resolve", "revertTx", "trade"] as const;
 export type CallMethod = (typeof CALLABLE)[number];
 export const call = (method: CallMethod, ...args: unknown[]): Call => ({ method, args });
 
@@ -221,6 +229,8 @@ export const acct = {
   inFlight: (p: string) => `platform:payouts:${p}:in-flight`,
   suspense: (p: string) => `platform:suspense:${p}`,
   procFees: "platform:expenses:processing-fees",
+  exchange: (asset: string) => `exchanges:kraken:${L.code(asset).toLowerCase()}`,
+  exchangeFees: "exchanges:kraken:fees",
 };
 
 export const PAYROLL = {
@@ -272,6 +282,8 @@ export class Sim {
   constructor(state?: SimState, deps: SimDeps = {}) {
     this.s = state ?? initialState();
     this.deps = deps;
+    // Workspaces saved before a connector existed pick it up (disabled) on load.
+    for (const p of PROVIDER_CATALOG) if (!this.s.providers.some((x) => x.id === p.id)) this.s.providers.push({ ...p });
   }
 
   /* ---------- store plumbing ---------- */
@@ -427,6 +439,7 @@ export class Sim {
       metadata: { type: "liquidity_funding" },
     });
 
+    if (!["koho", "reap"].includes(this.s.client.playbookId ?? "")) this.provider("kraken").enabled = true;
     if (p && !custom) {
       this.connect(p.payroll, "mock");
       this.connect(p.accounting, "mock");
@@ -691,6 +704,72 @@ export class Sim {
     h.status = "REFUNDED";
     h.txIds.push(tx.id);
     this.log("ok", `Refund: ${h.merchant} → customer ${L.formatAmount(h.amount, USD)}`, "Interchange clawed back in the same transaction", [tx.id]);
+    return tx;
+  }
+
+  /**
+   * Customer trade executed as a Kraken Pro spot order. The order's legs (customer funding,
+   * market leg, fee, asset delivery) post as ONE atomic transaction keyed by the Kraken order
+   * txid, the same fields the Formance Kraken Pro connector syncs (vol_exec, cost, fee).
+   * failure "partial": Kraken fills 60% but the app booked a full fill.
+   */
+  async trade(userId: string, base: string, side: "buy" | "sell", usdMajor: number, failure?: "partial") {
+    const user = this.s.users.find((u) => u.id === userId)!;
+    const p = this.provider("kraken");
+    if (!p.enabled) p.enabled = true;
+    const asset = base.includes("/") ? base : `${base}/8`;
+    const sym = L.code(asset);
+    const price = Math.round(SPOT[sym] * (1 + (Math.random() - 0.5) * 0.004) * 100) / 100;
+    const cost = L.toMinor(usdMajor, USD);
+    const fee = Math.round((cost * EXCHANGE_FEE_BPS) / 10_000);
+    const vol = Math.round((usdMajor / price) * 1e8);
+    const txid = `O${hex(5).toUpperCase()}-${hex(5).toUpperCase()}-${hex(6).toUpperCase()}`;
+    const w = acct.wallet(userId);
+    const postings: L.Posting[] =
+      side === "buy"
+        ? [
+            { source: w, destination: acct.exchange(USD), amount: cost + fee, asset: USD },
+            { source: acct.exchange(USD), destination: "world", amount: cost, asset: USD },
+            { source: acct.exchange(USD), destination: acct.exchangeFees, amount: fee, asset: USD },
+            { source: "world", destination: acct.exchange(asset), amount: vol, asset },
+            { source: acct.exchange(asset), destination: w, amount: vol, asset },
+          ]
+        : [
+            { source: w, destination: acct.exchange(asset), amount: vol, asset },
+            { source: acct.exchange(asset), destination: "world", amount: vol, asset },
+            { source: "world", destination: acct.exchange(USD), amount: cost, asset: USD },
+            { source: acct.exchange(USD), destination: acct.exchangeFees, amount: fee, asset: USD },
+            { source: acct.exchange(USD), destination: w, amount: cost - fee, asset: USD },
+          ];
+    const tx = await this.post({
+      postings,
+      reference: txid,
+      metadata: {
+        type: "exchange_trade",
+        provider: "kraken",
+        provider_ref: txid,
+        external_amount: String(cost),
+        pair: `${sym}/USD`,
+        side,
+        vol_exec: String(vol),
+        price: String(price),
+        fee: String(fee),
+        fee_bps: String(EXCHANGE_FEE_BPS),
+        customer: user.name,
+      },
+    });
+    const filled = failure === "partial" ? Math.round(vol * 0.6) : vol;
+    const filledCost = failure === "partial" ? Math.round(cost * 0.6) : cost;
+    this.record({
+      providerId: "kraken",
+      ref: txid,
+      kind: "order",
+      asset: USD,
+      amount: filledCost,
+      status: "succeeded",
+      account: w,
+      order: { pair: `${sym}/USD`, side, volume: vol, volumeExec: filled, asset, price, fee: failure === "partial" ? Math.round(fee * 0.6) : fee },
+    });
     return tx;
   }
 
@@ -1049,12 +1128,19 @@ export class Sim {
       chainOut: () => { const a = amt(50, 1_500) * scale; return { customerId: u.id, op: "USDC withdrawal", amount: L.toMinor(a, USDC), asset: USDC, rail: "Base Sepolia", call: call("withdraw", u.id, "base-sepolia", USDC, a, "0x" + hex(40)) }; },
       p2p: () => { const a = amt(20, 900) * scale; return { customerId: u.id, op: `Transfer → ${other.name}`, amount: L.toMinor(a, USD), asset: USD, rail: "Ledger", call: call("send", u.id, other.id, USD, a) }; },
       toUsdc: () => { const a = amt(100, 2_000) * scale; return { customerId: u.id, op: "Convert → USDC", amount: L.toMinor(a, USD), asset: USD, rail: "Ledger", call: call("convert", u.id, USD, USDC, a) }; },
+      trade: () => {
+        const b = Math.random() < 0.65 ? "BTC" : "ETH";
+        const heldUsd = (L.balanceOf(this.s.ledger, acct.wallet(u.id), `${b}/8`) / 1e8) * SPOT[b];
+        const side = heldUsd > 100 && Math.random() < 0.45 ? "sell" : "buy";
+        const cash = L.balanceOf(this.s.ledger, acct.wallet(u.id), USD) / 100;
+        const a = side === "sell" ? Math.round(heldUsd * (0.2 + Math.random() * 0.4) * 100) / 100 : Math.min(amt(200, 4_000) * scale, Math.round(cash * 50) / 100);
+        return { customerId: u.id, op: `${side === "buy" ? "Buy" : "Sell"} ${b} · Kraken`, amount: L.toMinor(a, USD), asset: USD, rail: "Kraken Pro", call: call("trade", u.id, b, side, a) }; },
       card: () => { const a = amt(6, business ? 2_500 : 180); const m = pick(merchants); return { customerId: u.id, op: `Card auth · ${m}`, amount: L.toMinor(a, USD), asset: USD, rail: "Visa", call: call("authorize", u.id, m, a) }; },
     };
     const PROFILES: Record<string, [keyof typeof ops, number][]> = {
       cards: [["card", 40], ["cardIn", 20], ["wireIn", 10], ["p2p", 20], ["toUsdc", 5], ["chainOut", 5]],
-      stablecoin: [["chainIn", 25], ["chainOut", 25], ["toUsdc", 20], ["wireIn", 15], ["p2p", 10], ["card", 5]],
-      custody: [["wireIn", 30], ["chainIn", 25], ["chainOut", 20], ["toUsdc", 15], ["p2p", 10]],
+      stablecoin: [["chainIn", 25], ["chainOut", 20], ["toUsdc", 20], ["wireIn", 15], ["p2p", 10], ["trade", 5], ["card", 5]],
+      custody: [["wireIn", 25], ["chainIn", 20], ["chainOut", 15], ["trade", 20], ["toUsdc", 10], ["p2p", 10]],
     };
     const id = this.s.client.playbookId ?? "";
     const profile = PROFILES[["koho", "reap"].includes(id) ? "cards" : ["custodia", "crypto-finance"].includes(id) ? "custody" : "stablecoin"];

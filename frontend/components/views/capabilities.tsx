@@ -59,6 +59,8 @@ export function Capabilities({ sim, go, storeKind, readOnly }: { sim: ClientSim;
   const posted = s.journals.filter((j) => j.status === "posted");
   const runs = s.payrollRuns.filter((r) => r.status === "completed").length;
   const accounts = Object.keys(s.ledger.balances).length;
+  const orders = s.records.filter((r) => r.order).length;
+  const partials = s.records.filter((r) => r.order && r.order.volumeExec !== r.order.volume).length;
   const live = Boolean(chain?.token);
 
   const u = s.users[0];
@@ -69,6 +71,7 @@ export function Capabilities({ sim, go, storeKind, readOnly }: { sim: ClientSim;
     chain: () => sim.submit([{ customerId: u.id, op: "USDC deposit", amount: toMinor(1_250, USDC), asset: USDC, rail: "Base Sepolia", call: call("deposit", u.id, "base-sepolia", USDC, 1_250) }]),
     payroll: () => (emp ? sim.runPayroll(emp.id, new Date().toISOString().slice(0, 7)) : Promise.resolve()),
     journal: () => sim.journalCreate(true),
+    trade: () => sim.submit([{ customerId: u.id, op: "Buy BTC · Kraken", amount: toMinor(2_500, USD), asset: USD, rail: "Kraken Pro", call: call("trade", u.id, "BTC", "buy", 2_500) }]),
     recon: async () => {
       await sim.submit([{ customerId: u.id, op: "Deposit (settled short)", amount: toMinor(10_000, USD), asset: USD, rail: "Stripe", call: call("deposit", u.id, "stripe", USD, 10_000, "skim") }]);
       const e = sim.s.exceptions.find((x) => x.status === "OPEN" && x.type === "AMOUNT_MISMATCH");
@@ -85,6 +88,7 @@ export function Capabilities({ sim, go, storeKind, readOnly }: { sim: ClientSim;
     { module: "Ledger", capability: "Immutable history & reverts", question: "Can anyone quietly edit the books?", evidence: `${s.ledger.logs.length} hash-chained log entries, ${reverted} reverted by compensating transactions`, proven: s.ledger.logs.length > 0, view: "ledger", docs: "/v3.2/modules/ledger/working-with/reverting-transactions" },
     { module: "Ledger", capability: "Metadata", question: "Can every entry be traced to its source?", evidence: `${hashed} transactions carry a chain hash or on-chain reference`, proven: hashed > 0, view: "ledger", filter: "base-sepolia", docs: "/modules/numscript/reference/metadata", prove: P.chain },
     { module: "Payments", capability: "Connectors, one payments model", question: "What does adding a provider cost?", evidence: `${s.providers.filter((p) => p.enabled).length} rails active, ${s.records.length} provider records${formance?.connector ? ", Generic connector endpoint live" : ""}`, proven: s.records.length > 0, view: "integrations", docs: "/modules/payments/connectors" },
+    { module: "Payments", capability: "Exchange ledgering (Kraken Pro)", question: "How do exchange orders, fees and asset legs hit the books?", evidence: orders ? `${orders} Kraken orders posted as atomic multi-leg transactions${partials ? `, ${partials} partial fill${partials === 1 ? "" : "s"} caught` : ""}` : "No orders yet", proven: orders > 0, view: "payments", docs: "/v3.2/modules/payments/connectors/exchange/krakenpro", prove: P.trade },
     { module: "Reconciliation", capability: "Ledger vs provider matching", question: "Who finds the $150 before finance does?", evidence: `${stats.matched}/${stats.total} matched, ${stats.open} open, ${resolved} resolved with new transactions`, proven: stats.total > 0, view: "reconciliation", docs: "/v3.2/modules/reconciliation", prove: P.recon },
     { module: "Reconciliation", capability: "Ledger ↔ chain ↔ GL tie-out", question: "Does on-chain match internal balances and the books?", evidence: `${tied}/${ties.length} on-chain movements tied out${live ? " against Base Sepolia" : " (simulated chain)"}`, proven: tied > 0, view: "tieout", docs: "/examples/advanced/stablecoin-operations", prove: P.payroll },
     { module: "Flows", capability: "Multi-step orchestration", question: "Can a payroll run be retried safely end to end?", evidence: `${runs} payroll run${runs === 1 ? "" : "s"} completed (fund → atomic run → payouts → settle)`, proven: runs > 0, view: "payroll", docs: "/modules/flows", prove: P.payroll },

@@ -38,6 +38,7 @@ export function Reconciliation({ sim }: { sim: ClientSim }) {
     { label: "Short settlement · Stripe $10,000", amount: 10_000, asset: USD, rail: "Stripe", call: call("deposit", target.id, "stripe", USD, 10_000, "skim") },
     { label: "Lost webhook · ACH $5,000", amount: 5_000, asset: USD, rail: "Partner Bank · ACH", call: call("deposit", target.id, "ach", USD, 5_000, "lost") },
     { label: "Duplicate webhook · Stripe $2,500", amount: 2_500, asset: USD, rail: "Stripe", call: call("deposit", target.id, "stripe", USD, 2_500, "dup") },
+    { label: "Partial fill · Kraken BTC $5,000", amount: 5_000, asset: USD, rail: "Kraken Pro", call: call("trade", target.id, "BTC", "buy", 5_000, "partial") },
     { label: "Dropped transfer · Base Sepolia 1,000 USDC", amount: 1_000, asset: USDC, rail: "Base Sepolia", call: call("withdraw", target.id, "base-sepolia", USDC, 1_000, "0x3b9e0c5a7f1d2e4b6a8c9d0e1f2a3b4c5d6e7f80", "drop") },
   ];
 

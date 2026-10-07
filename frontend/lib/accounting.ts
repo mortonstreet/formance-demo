@@ -10,7 +10,7 @@ export type GLAccount = { code: string; name: string; type: GLType };
 export type JournalLine = GLAccount & { debit: number; credit: number }; // USD cents
 
 export const USD_RATE: Record<string, number> = {
-  USD: 1, USDC: 1, RLUSD: 1, PYUSDX: 1, AVIT: 1, EUR: 1.087, CHF: 1.13, MXN: 1 / 18.2, BTC: 65_540,
+  USD: 1, USDC: 1, RLUSD: 1, PYUSDX: 1, AVIT: 1, EUR: 1.087, CHF: 1.13, MXN: 1 / 18.2, BTC: 65_540, ETH: 3_200,
 };
 
 const gl = (c: string, name: string, type: GLType): GLAccount => ({ code: c, name, type });
@@ -21,7 +21,7 @@ const FIAT_CASH: Record<string, GLAccount> = {
   MXN: gl("1020", "Cash - Local payout (MXN)", "Bank"),
   CHF: gl("1030", "Cash - Operating bank (CHF)", "Bank"),
 };
-const DIGITAL: Record<string, string> = { USDC: "1100", RLUSD: "1110", PYUSDX: "1120", AVIT: "1130", BTC: "1140" };
+const DIGITAL: Record<string, string> = { USDC: "1100", RLUSD: "1110", PYUSDX: "1120", AVIT: "1130", BTC: "1140", ETH: "1150" };
 
 /** GL account representing money outside the ledger (@world) for a given asset. */
 export function externalAccount(asset: string): GLAccount {

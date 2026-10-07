@@ -90,6 +90,15 @@ Each entry: the problem, what Formance does, why that beats building it, where t
 - **Demo:** Integrations → Money movement (add Wise, Adyen, Solana); Integrations → Formance → Generic connector endpoint (`/api/connector/<workspace>` implements Formance's Generic spec).
 - **Docs:** https://docs.formance.com/modules/payments/connectors
 
+### 8b. Exchange ledgering (Kraken Pro connector)
+- **Problem:** exchange activity involves order types, asset pairs, partial fills, fees and transfer legs. Ledgering it by hand breaks quickly. Formance's launch post names exactly this problem.
+- **Formance:** the Kraken Pro connector (Enterprise, read-only, spot) pulls balances, ledger payments (deposits, withdrawals, staking…), closed orders (`vol_exec`, `cost`, `fee`) and conversions (grouped by `refid`). Formance then reconciles them next to bank and custody data.
+  - It needs a **Kraken Pro VIP API key**. It speaks the VIP dialect, which is incompatible with the public `api.kraken.com` API. Kraken provides a UAT host for testing.
+  - It polls every 30 minutes by default (minimum 20).
+- **Demo:** every Kraken order posts as ONE 5-leg atomic transaction keyed by the Kraken order txid: customer funding, market leg, fee, asset received, delivery. See Payments → Exchange orders and Reconciliation → Partial fill (Kraken filled 60%, ledger booked 100% → amount mismatch). Customers → Trade · Kraken places orders by hand.
+- **Fits:** Crypto Finance (trading desk), MoonPay Enterprise and Rail (liquidity and conversions), Custodia/M0 (treasury rebalancing).
+- **Docs:** https://docs.formance.com/v3.2/modules/payments/connectors/exchange/krakenpro
+
 ### 9. Reconciliation
 - **Problem:** ops teams match bank files, PSP reports and chain explorers against internal balances in spreadsheets. Breaks are found weeks later.
 - **Formance:** the Reconciliation module compares ledger state with provider balances and payments.

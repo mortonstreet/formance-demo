@@ -23,7 +23,7 @@ export function NewCustomerSheet({ sim, open, onOpenChange, onCreated }: { sim: 
   const [email, setEmail] = useState("");
   const [country, setCountry] = useState("US");
   const [fund, setFund] = useState(true);
-  const rails = sim.s.providers.filter((p) => p.enabled && p.kind !== "card");
+  const rails = sim.s.providers.filter((p) => p.enabled && p.kind !== "card" && p.kind !== "exchange");
   const [rail, setRail] = useState("ach");
   const assets = sim.provider(rail)?.assets ?? [USD];
   const [asset, setAsset] = useState(USD);

@@ -14,7 +14,8 @@ export function Payments({ sim }: { sim: ClientSim }) {
   const { holds, records, users, block } = sim.s;
   const name = (uid: string) => users.find((u) => u.id === uid)?.name ?? uid;
   const owner = (account?: string) => users.find((u) => account?.includes(`:${u.id}:`))?.name ?? account?.split(":")[0] ?? "—";
-  const transfers = [...records].reverse();
+  const transfers = [...records].reverse().filter((r) => !r.order);
+  const orders = [...records].reverse().filter((r) => r.order);
 
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
 
@@ -54,6 +55,7 @@ export function Payments({ sim }: { sim: ClientSim }) {
       <TabsList>
         <TabsTrigger value="cards">Card authorizations</TabsTrigger>
         <TabsTrigger value="transfers">Provider transfers</TabsTrigger>
+        <TabsTrigger value="orders">Exchange orders</TabsTrigger>
       </TabsList>
 
       <TabsContent value="cards">
@@ -133,6 +135,52 @@ export function Payments({ sim }: { sim: ClientSim }) {
                     <TableCell className="text-right"><Money v={r.amount} asset={r.asset} /></TableCell>
                     <TableCell className="font-mono text-xs">{!conf ? "—" : r.status === "dropped" ? "0" : `${conf.n}/${conf.of}`}</TableCell>
                     <TableCell className="pr-4"><Status s={r.status} loading={r.status === "pending"} /></TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </Section>
+      </TabsContent>
+      <TabsContent value="orders">
+        <Section title="Kraken Pro orders" action={<span className="text-xs text-muted-foreground">Fields synced by the Formance Kraken Pro connector: vol_exec, cost, fee</span>}>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="pl-4">Order</TableHead>
+                <TableHead>Time</TableHead>
+                <TableHead>Customer</TableHead>
+                <TableHead>Pair</TableHead>
+                <TableHead>Side</TableHead>
+                <TableHead className="text-right">Volume exec / ordered</TableHead>
+                <TableHead className="text-right">Price</TableHead>
+                <TableHead className="text-right">Cost</TableHead>
+                <TableHead className="text-right">Fee</TableHead>
+                <TableHead>Ledger tx</TableHead>
+                <TableHead className="pr-4">Recon</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {orders.length === 0 && <Empty cols={11} text="No exchange orders" />}
+              {orders.map((r) => {
+                const o = r.order!;
+                const tx = sim.s.ledger.txs.find((t) => t.reference === r.ref);
+                const exc = sim.s.exceptions.find((e) => e.ref === r.ref);
+                return (
+                  <TableRow key={r.id}>
+                    <TableCell className="pl-4 font-mono text-xs">{r.ref}</TableCell>
+                    <TableCell className="font-mono text-xs text-muted-foreground">{time(r.at)}</TableCell>
+                    <TableCell>{owner(r.account)}</TableCell>
+                    <TableCell className="font-mono text-xs">{o.pair}</TableCell>
+                    <TableCell className={o.side === "buy" ? "text-emerald-700" : "text-red-600"}>{o.side}</TableCell>
+                    <TableCell className={`text-right font-mono text-xs tabular-nums ${o.volumeExec !== o.volume ? "text-red-600" : ""}`}>
+                      {formatAmount(o.volumeExec, o.asset)} / {formatAmount(o.volume, o.asset)}
+                    </TableCell>
+                    <TableCell className="text-right"><Money v={Math.round(o.price * 100)} asset={USD} /></TableCell>
+                    <TableCell className="text-right"><Money v={r.amount} asset={USD} /></TableCell>
+                    <TableCell className="text-right"><Money v={o.fee} asset={USD} className="text-muted-foreground" /></TableCell>
+                    <TableCell className="font-mono text-xs">{tx ? `#${tx.id} · ${tx.postings.length} legs` : "—"}</TableCell>
+                    <TableCell className="pr-4"><Status s={exc ? exc.status.toLowerCase() : "settled"} /></TableCell>
                   </TableRow>
                 );
               })}

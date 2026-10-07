@@ -25,8 +25,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         }
         case "random": {
           const n = Math.min(Number(body.n ?? 1), 50);
-          const specs = Array.from({ length: n }, () => sim.randomSpec()).filter((x) => x !== null);
-          return sim.submit(specs);
+          // Generate each request against the state left by the previous one (no double-settling a hold).
+          const out = [];
+          for (let i = 0; i < n; i++) {
+            const spec = sim.randomSpec();
+            if (spec) out.push(...(await sim.submit([spec])));
+          }
+          return out;
         }
         case "createUser": {
           const u = sim.createUser(String(body.name), (body.opts ?? {}) as Parameters<typeof sim.createUser>[1]);

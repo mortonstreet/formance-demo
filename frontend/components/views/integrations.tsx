@@ -146,7 +146,7 @@ function FormancePanel({ sim }: { sim: ClientSim }) {
 
 type QboStatus = { configured: boolean; connected: boolean; environment: string; realmId?: string; company?: string; error?: string };
 
-const KIND: Record<string, string> = { psp: "Payment processor", bank: "Bank", chain: "Blockchain · testnet", card: "Card network" };
+const KIND: Record<string, string> = { psp: "Payment processor", bank: "Bank", chain: "Blockchain · testnet", card: "Card network", exchange: "Exchange · Formance connector (EE)" };
 
 export function Integrations({ sim }: { sim: ClientSim }) {
   const { integrations, providers, records, exceptions } = sim.s;
