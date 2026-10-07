@@ -172,7 +172,7 @@ export function PostingsTable({ postings }: { postings: Posting[] }) {
   );
 }
 
-export function TxTable({ txs, onRevert, compact, state }: { txs: Tx[]; onRevert?: (id: number) => void; compact?: boolean; state?: SimState }) {
+export function TxTable({ txs, onRevert, compact, state, onOpen }: { txs: Tx[]; onRevert?: (id: number) => void; compact?: boolean; state?: SimState; onOpen?: (id: number) => void }) {
   const [open, setOpen] = useState<number | null>(null);
   const cols = compact ? 6 : 8;
   return (
@@ -249,6 +249,11 @@ export function TxTable({ txs, onRevert, compact, state }: { txs: Tx[]; onRevert
                           <summary className="cursor-pointer text-xs text-muted-foreground">Numscript</summary>
                           <pre className="mt-2 max-h-48 overflow-auto rounded-md border bg-background p-2 font-mono text-[11px] leading-relaxed">{toNumscript(tx.postings)}</pre>
                         </details>
+                        {onOpen && (
+                          <button className="mr-4 text-xs font-medium hover:underline" onClick={() => onOpen(tx.id)}>
+                            Full detail →
+                          </button>
+                        )}
                         {onRevert && !tx.reverted && !reverts && (
                           <button className="text-xs font-medium text-red-600 hover:underline" onClick={() => onRevert(tx.id)}>
                             Revert transaction

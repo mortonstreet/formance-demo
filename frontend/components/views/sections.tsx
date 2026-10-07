@@ -38,7 +38,7 @@ function Tabbed({ tabs, tab, setTab, extra, children }: { tabs: [string, string]
 export function Home({ sim, go, readOnly, onReset }: { sim: ClientSim; go: Go; readOnly: boolean; onReset: () => Promise<void> }) {
   return (
     <div className="flex flex-col gap-4">
-      {!readOnly && <DemoRun sim={sim} onReset={onReset} />}
+      {!readOnly && <DemoRun sim={sim} onReset={onReset} go={go} />}
       <LiveFlow sim={sim} go={go} limit={25} />
     </div>
   );

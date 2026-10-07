@@ -1,6 +1,8 @@
 "use client";
 
-import { Fragment, useRef, useState } from "react";
+import { Fragment, useRef, useState, useSyncExternalStore } from "react";
+import { Maximize2 } from "lucide-react";
+import { TxDetail } from "@/components/tx-detail";
 import { ArrowRight, Check, Loader2, X } from "lucide-react";
 import type { ClientSim } from "@/components/store";
 import { code, formatAmount, type Posting } from "@/lib/ledger";
@@ -14,7 +16,7 @@ type StageState = "done" | "active" | "idle" | "fail" | "skip";
 type Stage = { title: string; state: StageState; lines: React.ReactNode[] };
 
 /** Where one request is in the pipeline: Request → Ledger → Rail → Reconciliation → Books. */
-function stagesFor(sim: ClientSim, r: Request): { stages: Stage[]; postings: Posting[]; txIds: number[] } {
+export function stagesFor(sim: ClientSim, r: Request): { stages: Stage[]; postings: Posting[]; txIds: number[] } {
   const s = sim.s;
   const txs = r.txIds.map((id) => s.ledger.txs[id]).filter(Boolean);
   const main = txs[0];
@@ -109,7 +111,7 @@ function Dot({ state, n }: { state: StageState; n: number }) {
   );
 }
 
-function Pipeline({ sim, r, go }: { sim: ClientSim; r: Request; go: (v: string, f?: string) => void }) {
+export function Pipeline({ sim, r, go, movements = true }: { sim: ClientSim; r: Request; go: (v: string, f?: string) => void; movements?: boolean }) {
   const { stages, txIds } = stagesFor(sim, r);
   const [posting, setPosting] = useState(false);
   const canPost = stages[4].state === "idle" && txIds.length > 0 && sim.connected("accounting");
@@ -148,21 +150,35 @@ function Pipeline({ sim, r, go }: { sim: ClientSim; r: Request; go: (v: string, 
           </Fragment>
         ))}
       </div>
-      {txIds.length > 0 && <MovementDetail sim={sim} txIds={txIds} go={go} />}
+      {movements && txIds.length > 0 && <MovementDetail sim={sim} txIds={txIds} go={go} />}
     </div>
   );
 }
 
 /** The centralized view: the selected request flowing through every layer, above a clickable live feed. */
-// Selection survives switching screens (Overview ↔ Activity) for the session.
-const pinned = { id: null as string | null };
+// Selection survives switching screens for the session, and can be set from anywhere (run timeline, ledger).
+const pinned = { id: null as string | null, listeners: new Set<() => void>() };
+export function pinRequest(id: string | null) {
+  pinned.id = id;
+  pinned.listeners.forEach((l) => l());
+}
+function usePinned() {
+  return useSyncExternalStore(
+    (l) => {
+      pinned.listeners.add(l);
+      return () => pinned.listeners.delete(l);
+    },
+    () => pinned.id,
+    () => null
+  );
+}
 
 export function LiveFlow({ sim, go, limit = 20, middle }: { sim: ClientSim; go: (v: string, f?: string) => void; limit?: number; middle?: React.ReactNode }) {
-  const [selected, setSelectedState] = useState<string | null>(pinned.id);
+  const selected = usePinned();
+  const [detail, setDetail] = useState<string | null>(null);
   const top = useRef<HTMLDivElement>(null);
   const setSelected = (id: string | null) => {
-    pinned.id = id;
-    setSelectedState(id);
+    pinRequest(id);
     if (id) top.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   const reqs = sim.s.requests;
@@ -173,16 +189,24 @@ export function LiveFlow({ sim, go, limit = 20, middle }: { sim: ClientSim; go: 
       <Section
         title="Flow"
         action={
-          following ? (
-            <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><span className="size-1.5 animate-pulse rounded-full bg-emerald-500" /> Following latest</span>
-          ) : (
-            <Button size="xs" variant="ghost" onClick={() => setSelected(null)}>Follow latest</Button>
-          )
+          <div className="flex items-center gap-2">
+            {following ? (
+              <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><span className="size-1.5 animate-pulse rounded-full bg-emerald-500" /> Following latest</span>
+            ) : (
+              <Button size="xs" variant="ghost" onClick={() => setSelected(null)}>Follow latest</Button>
+            )}
+            {current && current.status !== "pending" && (
+              <Button size="xs" variant="outline" onClick={() => setDetail(current.id)}>
+                <Maximize2 /> Full detail
+              </Button>
+            )}
+          </div>
         }
       >
         {current ? <Pipeline sim={sim} r={current} go={go} /> : <div className="px-4 py-8 text-center text-sm text-muted-foreground">Run a request to see it flow through the stack</div>}
       </Section>
       {middle}
+      <TxDetail sim={sim} requestId={detail} onClose={() => setDetail(null)} go={go} />
       <Section title="Live feed" action={<span className="text-xs text-muted-foreground">{reqs.filter((r) => r.status === "pending").length} pending · {reqs.length} total</span>}>
         <RequestsTable requests={reqs} limit={limit} selectedId={current?.id} onSelect={setSelected} />
       </Section>
@@ -235,7 +259,7 @@ function AccountCell({ l, account }: { l: Label; account: string }) {
   );
 }
 
-function MovementDetail({ sim, txIds, go }: { sim: ClientSim; txIds: number[]; go: (v: string, f?: string) => void }) {
+export function MovementDetail({ sim, txIds, go }: { sim: ClientSim; txIds: number[]; go: (v: string, f?: string) => void }) {
   const s = sim.s;
   const txs = txIds.map((id) => s.ledger.txs[id]).filter(Boolean);
   const providerOf = (t: (typeof txs)[number]) => {

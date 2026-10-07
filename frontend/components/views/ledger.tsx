@@ -2,6 +2,8 @@
 import type { ClientSim } from "@/components/store";
 
 import { useMemo, useState } from "react";
+import { Schema } from "./schema";
+import { TxDetail } from "@/components/tx-detail";
 import { Search } from "lucide-react";
 import { trialBalance } from "@/lib/ledger";
 import { call } from "@/lib/sim";
@@ -12,7 +14,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Addr, Empty, Money, Section, TxTable, time } from "@/components/shared";
 import { cn } from "@/lib/utils";
 
-export function Ledger({ sim, filter, setFilter }: { sim: ClientSim; filter: string; setFilter: (f: string) => void }) {
+export function Ledger({ sim, filter, setFilter, go }: { sim: ClientSim; filter: string; setFilter: (f: string) => void; go: (v: string, f?: string) => void }) {
+  const [detailTx, setDetailTx] = useState<number | null>(null);
   const { ledger } = sim.s;
   const tb = trialBalance(ledger);
   const q = filter.replace(/^@/, "");
@@ -38,9 +41,10 @@ export function Ledger({ sim, filter, setFilter }: { sim: ClientSim; filter: str
     sim.submit([{ op: `Revert #${id}`, rail: "Ledger", call: call("revertTx", id, { reason: "manual_revert" }) }]);
 
   return (
-    <Tabs defaultValue="transactions" className="gap-4">
+    <Tabs defaultValue={filter ? "transactions" : "schema"} className="gap-4">
       <div className="flex flex-wrap items-center gap-3">
         <TabsList>
+          <TabsTrigger value="schema">Schema</TabsTrigger>
           <TabsTrigger value="transactions">Transactions</TabsTrigger>
           <TabsTrigger value="accounts">Accounts</TabsTrigger>
           <TabsTrigger value="logs">Logs</TabsTrigger>
@@ -59,9 +63,14 @@ export function Ledger({ sim, filter, setFilter }: { sim: ClientSim; filter: str
         </div>
       </div>
 
+      <TabsContent value="schema">
+        <Schema sim={sim} onOpenTx={setDetailTx} />
+      </TabsContent>
+      <TxDetail sim={sim} txId={detailTx} onClose={() => setDetailTx(null)} go={go} />
+
       <TabsContent value="transactions">
         <Section title="Transactions" action={<span className="text-xs text-muted-foreground">{txs.length}</span>}>
-          <TxTable txs={txs} onRevert={revert} state={sim.s} />
+          <TxTable txs={txs} onRevert={revert} state={sim.s} onOpen={setDetailTx} />
         </Section>
       </TabsContent>
 

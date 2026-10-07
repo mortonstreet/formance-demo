@@ -10,10 +10,10 @@ Six screens. The client switcher at the top of the sidebar holds one workspace p
 
 | Screen | What it shows |
 |---|---|
-| **Overview** | **Flow**: the selected request moving through Request → Ledger → Rail/Chain → Reconciliation → Books, with the money movement drawn account to account. **Formance modules**: 12 tiles with live evidence, Open and Docs links, and **Prove it live**. **Live feed**: click any request to trace it |
+| **Overview** | **Run end-to-end** with a persistent 14-step run timeline (show in flow / full detail per step). **Flow**: the selected request moving through Request → Ledger → Rail/Chain → Reconciliation → Books, with the money movement drawn account to account. **Formance modules**: 12 tiles with live evidence, Open and Docs links, and **Prove it live**. **Live feed**: click any request to trace it |
 | **Activity** | Customers (batch operations, onboarding, Kraken trades) with the same flow + feed; Cards (type-to-confirm settle/void/refund), Transfers, Exchange orders |
 | **Workflows** | The client's playbook and the payroll run, with the matching Formance cookbook recipe |
-| **Ledger** | Transactions (postings, Numscript, trace, revert), accounts, hash-chained logs |
+| **Ledger** | **Schema** (Formance Studio style: chart of accounts with live counts and balances, 14 parameterized Numscript transaction templates incl. unhappy paths, 6 runnable FinOps queries), transactions (full detail view), accounts, hash-chained logs |
 | **Reconciliation** | Exceptions with failure injection and resolution; Ledger ↔ chain ↔ books tie-out |
 | **Connections** | Formance stack + Generic connector endpoint, payroll/accounting systems, blockchain wallet, rails; journal entries and chart of accounts |
 
