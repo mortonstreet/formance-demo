@@ -78,17 +78,17 @@ export function Capabilities({ sim, go, storeKind, readOnly }: { sim: ClientSim;
 
   const rows: Row[] = [
     { module: "Ledger", capability: "Double-entry, multi-asset", question: "Can money appear or vanish?", evidence: `${txs.length} transactions across ${assets.length} assets, Σ ${balanced ? "= 0" : "≠ 0"}`, proven: balanced && txs.length > 0, view: "overview", docs: "/modules/ledger/core-concepts/double-entry" },
-    { module: "Ledger", capability: "Chart of accounts on demand", question: "Do new products need schema migrations?", evidence: `${accounts} accounts, created on first posting, ${s.users.length} customers`, proven: accounts > 0, view: "ledger", docs: "/modules/ledger/modeling/chart-of-accounts" },
-    { module: "Ledger", capability: "Atomic multi-leg transactions", question: "Can a payroll run half-execute?", evidence: `${multi.length} multi-leg transactions, up to ${maxLegs} postings, ${multiAsset} cross-asset`, proven: multi.length > 0, view: "ledger", docs: "/modules/ledger/transactions/numscript", prove: P.payroll },
-    { module: "Ledger", capability: "Overdraft protection", question: "Can a customer spend money they don't have?", evidence: overdrafts ? `${overdrafts} request${overdrafts === 1 ? "" : "s"} rejected with INSUFFICIENT_FUND` : "No rejection yet. Try a fee larger than a balance", proven: overdrafts > 0, view: "customers", docs: "/modules/ledger/transactions/numscript", prove: P.overdraft },
-    { module: "Ledger", capability: "Idempotency & references", question: "Does a retried webhook double-credit?", evidence: `${referenced} transactions keyed by reference, ${dupes} duplicate${dupes === 1 ? "" : "s"} blocked`, proven: dupes > 0, view: "reconciliation", docs: "/modules/ledger/transactions/idempotency-and-references", prove: P.dupe },
-    { module: "Ledger", capability: "Immutable history & reverts", question: "Can anyone quietly edit the books?", evidence: `${s.ledger.logs.length} hash-chained log entries, ${reverted} reverted by compensating transactions`, proven: s.ledger.logs.length > 0, view: "ledger", docs: "/modules/ledger/transactions/revert" },
-    { module: "Ledger", capability: "Metadata", question: "Can every entry be traced to its source?", evidence: `${hashed} transactions carry a chain hash or on-chain reference`, proven: hashed > 0, view: "ledger", filter: "base-sepolia", docs: "/modules/ledger/modeling/metadata", prove: P.chain },
-    { module: "Payments", capability: "Connectors, one payments model", question: "What does adding a provider cost?", evidence: `${s.providers.filter((p) => p.enabled).length} rails active, ${s.records.length} provider records${formance?.connector ? ", Generic connector endpoint live" : ""}`, proven: s.records.length > 0, view: "integrations", docs: "/modules/payments/connectors/generic/getting-started" },
-    { module: "Reconciliation", capability: "Ledger vs provider matching", question: "Who finds the $150 before finance does?", evidence: `${stats.matched}/${stats.total} matched, ${stats.open} open, ${resolved} resolved with new transactions`, proven: stats.total > 0, view: "reconciliation", docs: "/getting-started/modules-fit-together", prove: P.recon },
+    { module: "Ledger", capability: "Chart of accounts on demand", question: "Do new products need schema migrations?", evidence: `${accounts} accounts, created on first posting, ${s.users.length} customers`, proven: accounts > 0, view: "ledger", docs: "/v3.2/modules/ledger/core-concepts/chart-of-accounts" },
+    { module: "Ledger", capability: "Atomic multi-leg transactions", question: "Can a payroll run half-execute?", evidence: `${multi.length} multi-leg transactions, up to ${maxLegs} postings, ${multiAsset} cross-asset`, proven: multi.length > 0, view: "ledger", docs: "/v3.2/modules/ledger/core-concepts/transactions", prove: P.payroll },
+    { module: "Ledger", capability: "Overdraft protection", question: "Can a customer spend money they don't have?", evidence: overdrafts ? `${overdrafts} request${overdrafts === 1 ? "" : "s"} rejected with INSUFFICIENT_FUND` : "No rejection yet. Try a fee larger than a balance", proven: overdrafts > 0, view: "customers", docs: "/modules/numscript/reference/overdraft", prove: P.overdraft },
+    { module: "Ledger", capability: "Idempotency & references", question: "Does a retried webhook double-credit?", evidence: `${referenced} transactions keyed by reference, ${dupes} duplicate${dupes === 1 ? "" : "s"} blocked`, proven: dupes > 0, view: "reconciliation", docs: "/v3.2/modules/ledger/working-with/idempotency", prove: P.dupe },
+    { module: "Ledger", capability: "Immutable history & reverts", question: "Can anyone quietly edit the books?", evidence: `${s.ledger.logs.length} hash-chained log entries, ${reverted} reverted by compensating transactions`, proven: s.ledger.logs.length > 0, view: "ledger", docs: "/v3.2/modules/ledger/working-with/reverting-transactions" },
+    { module: "Ledger", capability: "Metadata", question: "Can every entry be traced to its source?", evidence: `${hashed} transactions carry a chain hash or on-chain reference`, proven: hashed > 0, view: "ledger", filter: "base-sepolia", docs: "/modules/numscript/reference/metadata", prove: P.chain },
+    { module: "Payments", capability: "Connectors, one payments model", question: "What does adding a provider cost?", evidence: `${s.providers.filter((p) => p.enabled).length} rails active, ${s.records.length} provider records${formance?.connector ? ", Generic connector endpoint live" : ""}`, proven: s.records.length > 0, view: "integrations", docs: "/modules/payments/connectors" },
+    { module: "Reconciliation", capability: "Ledger vs provider matching", question: "Who finds the $150 before finance does?", evidence: `${stats.matched}/${stats.total} matched, ${stats.open} open, ${resolved} resolved with new transactions`, proven: stats.total > 0, view: "reconciliation", docs: "/v3.2/modules/reconciliation", prove: P.recon },
     { module: "Reconciliation", capability: "Ledger ↔ chain ↔ GL tie-out", question: "Does on-chain match internal balances and the books?", evidence: `${tied}/${ties.length} on-chain movements tied out${live ? " against Base Sepolia" : " (simulated chain)"}`, proven: tied > 0, view: "tieout", docs: "/examples/advanced/stablecoin-operations", prove: P.payroll },
-    { module: "Flows", capability: "Multi-step orchestration", question: "Can a payroll run be retried safely end to end?", evidence: `${runs} payroll run${runs === 1 ? "" : "s"} completed (fund → atomic run → payouts → settle)`, proven: runs > 0, view: "payroll", docs: "/getting-started/modules-fit-together", prove: P.payroll },
-    { module: "Export", capability: "Journal entries to the GL", question: "How does this reach NetSuite or QuickBooks?", evidence: `${posted.length} balanced journal entr${posted.length === 1 ? "y" : "ies"} posted${sim.connected("accounting") ? ` to ${sim.connected("accounting")!.def.name}` : ""}`, proven: posted.length > 0, view: "accounting", docs: "/modules/ledger/querying/read-ledger-data", prove: P.journal },
+    { module: "Flows", capability: "Multi-step orchestration", question: "Can a payroll run be retried safely end to end?", evidence: `${runs} payroll run${runs === 1 ? "" : "s"} completed (fund → atomic run → payouts → settle)`, proven: runs > 0, view: "payroll", docs: "/modules/flows", prove: P.payroll },
+    { module: "Export", capability: "Journal entries to the GL", question: "How does this reach NetSuite or QuickBooks?", evidence: `${posted.length} balanced journal entr${posted.length === 1 ? "y" : "ies"} posted${sim.connected("accounting") ? ` to ${sim.connected("accounting")!.def.name}` : ""}`, proven: posted.length > 0, view: "accounting", docs: "/manage/events/streaming", prove: P.journal },
   ];
 
   async function proveAll() {
@@ -119,21 +119,9 @@ export function Capabilities({ sim, go, storeKind, readOnly }: { sim: ClientSim;
   return (
     <div className="flex flex-col gap-4">
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
-        <Section title={`What ${s.client.name} would get from Formance`} action={<span className="font-mono text-xs text-muted-foreground">{proven}/{rows.length} shown live</span>}>
-          <div className="grid gap-3 px-4 py-4 sm:grid-cols-3">
-            {[
-              ["One source of truth", `Every balance for ${s.users.length} customers and ${assets.length} assets in one double-entry ledger.`],
-              ["Breaks caught, not discovered", `${stats.matched} of ${stats.total} external movements matched automatically, with exceptions resolved by auditable transactions.`],
-              ["Chain to books", `On-chain transfers tie to ledger entries and land in the GL as balanced journals with the hash attached.`],
-            ].map(([t, d]) => (
-              <div key={t} className="rounded-[8px] border p-3">
-                <div className="text-sm font-semibold">{t}</div>
-                <div className="mt-1 text-xs leading-4 text-muted-foreground">{d}</div>
-              </div>
-            ))}
-          </div>
+        <Section title={`${s.client.name} · ${s.client.segment}`} action={<span className="font-mono text-xs text-muted-foreground">{proven}/{rows.length} shown live</span>}>
           {recipes.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2 border-t px-4 py-3 text-xs">
+            <div className="flex flex-wrap items-center gap-2 px-4 py-3 text-xs">
               <span className="text-muted-foreground">Formance recipe for {s.client.segment.toLowerCase()}:</span>
               {recipes.map(([name, path]) => (
                 <a key={path} href={DOCS + path} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-[4px] border px-2 py-1 hover:bg-muted">

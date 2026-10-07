@@ -72,7 +72,6 @@ export type View = "capabilities" | "overview" | "customers" | "payments" | "led
 type NavItem = { id: View; label: string; icon: React.ComponentType };
 const NAV: { group: string; items: NavItem[] }[] = [
   { group: "Application", items: [
-    { id: "capabilities", label: "Capabilities", icon: BadgeCheck },
     { id: "overview", label: "Overview", icon: LayoutDashboard },
     { id: "customers", label: "Customers", icon: Users },
     { id: "payments", label: "Payments", icon: CreditCard },
@@ -85,6 +84,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
   { group: "Workflows", items: [
     { id: "payroll", label: "Payroll", icon: Wallet },
     { id: "playbooks", label: "Playbooks", icon: Workflow },
+    { id: "capabilities", label: "Capabilities", icon: BadgeCheck },
   ] },
   { group: "Connect", items: [
     { id: "integrations", label: "Integrations", icon: Cable },
@@ -99,7 +99,7 @@ export function AppShell() {
   const [unlocking, setUnlocking] = useState(false);
   const readOnly = !access.canEdit;
   const lastClient = useRef<{ id: string; name: string; segment: string } | null>(null);
-  const [view, setView] = useState<View>("capabilities");
+  const [view, setView] = useState<View>("overview");
   const [filter, setFilter] = useState("");
   const [working, setWorking] = useState(false);
   const [newClient, setNewClient] = useState(false);
