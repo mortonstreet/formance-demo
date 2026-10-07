@@ -1,80 +1,206 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Sim, initialState, type Client, type SimState } from "@/lib/sim";
-import { CLIENTS, type ClientPreset } from "@/lib/clients";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Sim, type Request, type RequestSpec, type SimState, type User } from "@/lib/sim";
+import type { Invariant } from "@/lib/scenarios";
+import type { Journal } from "@/lib/accounting";
+import type { Tx } from "@/lib/ledger";
 
-const NS = "formance-lab:v3";
-const wsKey = (id: string) => `${NS}:ws:${id}`;
+const CURRENT = "formance-lab:tenant";
 
-const store = {
-  get<T>(k: string): T | null {
-    try {
-      const raw = localStorage.getItem(k);
-      return raw ? (JSON.parse(raw) as T) : null;
-    } catch {
-      return null;
+/**
+ * Browser-side view of a tenant. Read helpers come from Sim; every write is a command
+ * executed on the server against the persisted workspace, then the new state is adopted.
+ */
+export class ClientSim extends Sim {
+  version = 0;
+  private optimistic: Request[] = [];
+
+  constructor(public tenantId: string, state: SimState, version: number) {
+    super(state);
+    this.version = version;
+  }
+
+  adopt(state: SimState, version: number) {
+    if (version < this.version) return;
+    this.version = version;
+    state.requests = [...this.optimistic, ...state.requests];
+    this.s = state;
+    this.emit();
+  }
+
+  async cmd<T = unknown>(body: Record<string, unknown>): Promise<T> {
+    const res = await fetch(`/api/t/${this.tenantId}/cmd`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
+    this.adopt(json.state, json.version);
+    return json.result as T;
+  }
+
+  /** Each spec shows as a pending row immediately, then resolves from the server's result. */
+  override async submit(specs: RequestSpec[]): Promise<Request[]> {
+    const rows: Request[] = specs.map((sp) => ({
+      id: `pending_${Math.random().toString(36).slice(2, 8)}`,
+      at: new Date().toISOString(),
+      customerId: sp.customerId,
+      customer: sp.customer ?? this.s.users.find((u) => u.id === sp.customerId)?.name ?? "platform",
+      op: sp.op,
+      amount: sp.amount,
+      asset: sp.asset,
+      rail: sp.rail,
+      status: "pending",
+      txIds: [],
+    }));
+    this.optimistic = [...[...rows].reverse(), ...this.optimistic];
+    this.s.requests = [...[...rows].reverse(), ...this.s.requests];
+    this.emit();
+    const out: Request[] = [];
+    for (const [i, sp] of specs.entries()) {
+      const pending = rows[i];
+      try {
+        out.push(await this.cmd<Request>({ type: "submit", spec: { ...sp, run: undefined } }));
+      } catch (e) {
+        out.push({ ...pending, status: "rejected", error: (e as Error).message });
+      } finally {
+        this.optimistic = this.optimistic.filter((o) => o.id !== pending.id);
+        this.s.requests = this.s.requests.filter((o) => o.id !== pending.id);
+        this.emit();
+      }
     }
-  },
-  set(k: string, v: unknown) {
-    try {
-      localStorage.setItem(k, JSON.stringify(v));
-    } catch {
-      /* storage unavailable: workspace stays in memory */
-    }
-  },
-};
+    return out;
+  }
 
-function loadWorkspace(id: string): SimState | null {
-  const s = store.get<SimState>(wsKey(id));
-  if (!s || s.version !== 3) return null;
-  for (const r of s.requests) if (r.status === "pending") Object.assign(r, { status: "rejected", error: "Interrupted by page reload" });
-  for (const j of s.journals) if (j.status === "pushing") Object.assign(j, { status: "failed", error: "Interrupted by page reload" });
-  return s;
+  override async tick(_steps?: number) {}
+
+  addCustomer(name: string, opts: { type?: User["type"]; email?: string; country?: string }) {
+    return this.cmd<User>({ type: "createUser", name, opts });
+  }
+  override connect(id: string, status: "mock" | "live", account?: string, accountId?: string) {
+    void this.cmd({ type: "connect", id, status, account, accountId });
+  }
+  override disconnect(id: string) {
+    void this.cmd({ type: "disconnect", id });
+  }
+  setProvider(id: string, enabled: boolean) {
+    return this.cmd({ type: "setProvider", id, enabled });
+  }
+  override syncDirectory(employerId: string) {
+    void this.cmd({ type: "syncDirectory", employerId });
+  }
+  setEmployeePayout(employerId: string, employeeId: string, payout: "USDC" | "USD") {
+    return this.cmd({ type: "setEmployeePayout", employerId, employeeId, payout });
+  }
+  override async runPayroll(employerId: string, period: string) {
+    return this.cmd<Awaited<ReturnType<Sim["runPayroll"]>>>({ type: "runPayroll", employerId, period });
+  }
+  journalCreate(push: boolean) {
+    return this.cmd<Journal>({ type: "createJournal", push });
+  }
+  override async pushJournal(id: string) {
+    await this.cmd({ type: "pushJournal", id });
+  }
+  scenarioStep(input: { playbookId: string; amount: number; index: number; runId: string; mismatch: boolean }) {
+    return this.cmd<{ tx: Tx; invariants?: Invariant[] }>({ type: "scenarioStep", ...input });
+  }
+  simulate(n: number) {
+    return this.cmd({ type: "random", n });
+  }
+  reset(mode: "local" | "formance") {
+    return this.cmd({ type: "reset", mode });
+  }
 }
 
+export type TenantMeta = { id: string; name: string; segment: string; playbook_id: string | null; preset: boolean };
 export type RemoteStatus = { configured: boolean; stack: string | null; prefix: string };
 export type NewClient = { name: string; segment: string; playbookId?: string; payroll: string; accounting: string; customers: string[]; employers: string[] };
 
 export function useLab() {
-  const ref = useRef<Sim | null>(null);
-  const [ready, setReady] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const ref = useRef<ClientSim | null>(null);
+  const [, force] = useState(0);
+  const [busy, setBusy] = useState(true);
   const [traffic, setTraffic] = useState(false);
-  const [customClients, setCustomClients] = useState<Client[]>([]);
+  const [tenants, setTenants] = useState<TenantMeta[]>([]);
+  const [storeKind, setStoreKind] = useState<"supabase" | "memory">("memory");
   const [remote, setRemote] = useState<RemoteStatus>({ configured: false, stack: null, prefix: "demo" });
+  const [error, setError] = useState<string | null>(null);
+
+  const open = useCallback(async (id: string) => {
+    setBusy(true);
+    setTraffic(false);
+    setError(null);
+    try {
+      const res = await fetch(`/api/t/${id}`);
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error ?? "Could not load workspace");
+      ref.current = new ClientSim(id, json.state, json.version);
+      try {
+        localStorage.setItem(CURRENT, id);
+      } catch {
+        /* ignore */
+      }
+      const url = new URL(window.location.href);
+      url.searchParams.set("t", id);
+      window.history.replaceState(null, "", url);
+      force((n) => n + 1);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  const refreshTenants = useCallback(async () => {
+    const r = await fetch("/api/t").then((x) => x.json());
+    setTenants(r.tenants ?? []);
+    setStoreKind(r.store);
+    return (r.tenants ?? []) as TenantMeta[];
+  }, []);
 
   useEffect(() => {
-    const custom = store.get<Client[]>(`${NS}:clients`) ?? [];
-    setCustomClients(custom);
-    const current = store.get<string>(`${NS}:current`) ?? "toku";
-    const saved = loadWorkspace(current);
-    const preset = CLIENTS.find((c) => c.id === current);
-    const client: Client = saved?.client ?? custom.find((c) => c.id === current) ?? toClient(preset ?? CLIENTS[0]);
-    const sim = new Sim(saved ?? initialState(client));
-    ref.current = sim;
-    const unsub = sim.subscribe(() => store.set(wsKey(sim.s.client.id), sim.s));
     (async () => {
-      if (!saved) await sim.seed(preset);
-      setReady(true);
+      const list = await refreshTenants();
+      let saved: string | null = null;
+      try {
+        saved = localStorage.getItem(CURRENT);
+      } catch {
+        /* ignore */
+      }
+      const fromUrl = new URLSearchParams(window.location.search).get("t");
+      const id = [fromUrl, saved, "toku"].find((x) => x && list.some((t) => t.id === x)) ?? list[0]?.id ?? "toku";
+      await open(id);
     })();
     fetch("/api/formance").then((r) => r.json()).then(setRemote).catch(() => undefined);
-    const t = setInterval(() => sim.tick(), 2500);
+  }, [open, refreshTenants]);
+
+  // Live feed: poll for changes made by commands, the chain clock, or other viewers.
+  useEffect(() => {
+    let stop = false;
+    (async () => {
+      while (!stop) {
+        await new Promise((r) => setTimeout(r, 1500));
+        const sim = ref.current;
+        if (!sim || stop) continue;
+        try {
+          const res = await fetch(`/api/t/${sim.tenantId}?v=${sim.version}`);
+          const json = await res.json();
+          if (res.ok && !json.unchanged && json.state && ref.current === sim) sim.adopt(json.state, json.version);
+        } catch {
+          /* offline: keep last state */
+        }
+      }
+    })();
     return () => {
-      clearInterval(t);
-      unsub();
+      stop = true;
     };
   }, []);
 
-  // Live traffic: one random customer request at a time while enabled.
   useEffect(() => {
     if (!traffic) return;
     let stop = false;
     (async () => {
       while (!stop && ref.current) {
-        const spec = ref.current.randomSpec();
-        if (spec) await ref.current.submit([spec]);
-        await new Promise((r) => setTimeout(r, 900 + Math.random() * 900));
+        await ref.current.simulate(1).catch(() => undefined);
+        await new Promise((r) => setTimeout(r, 1200 + Math.random() * 800));
       }
     })();
     return () => {
@@ -85,68 +211,21 @@ export function useLab() {
   const sim = ref.current;
   useSyncExternalStore(sim?.subscribe ?? (() => () => undefined), sim?.getSnapshot ?? (() => 0), () => 0);
 
-  async function swap(next: SimState, seed?: { preset?: ClientPreset; custom?: NewClient }) {
-    const s = ref.current;
-    if (!s) return;
-    setTraffic(false);
-    s.s = next;
-    store.set(`${NS}:current`, next.client.id);
-    s.emit();
-    if (seed) {
-      setBusy(true);
-      await s.seed(seed.preset, seed.custom);
-      if (seed.custom) {
-        s.connect(seed.custom.payroll, "mock");
-        s.connect(seed.custom.accounting, "mock");
-      }
-      setBusy(false);
-    }
-  }
-
-  async function switchClient(id: string) {
-    const saved = loadWorkspace(id);
-    if (saved) return swap(saved);
-    const preset = CLIENTS.find((c) => c.id === id);
-    const custom = customClients.find((c) => c.id === id);
-    const client = custom ?? toClient(preset ?? CLIENTS[0]);
-    return swap(initialState(client), { preset });
-  }
-
   async function createClient(c: NewClient) {
-    const id = `${c.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}-${Math.random().toString(36).slice(2, 6)}`;
-    const client: Client = { id, name: c.name, segment: c.segment, playbookId: c.playbookId };
-    const list = [...customClients, client];
-    setCustomClients(list);
-    store.set(`${NS}:clients`, list);
-    return swap(initialState(client), { custom: c, preset: CLIENTS.find((x) => x.id === c.playbookId) });
+    setBusy(true);
+    const res = await fetch("/api/t", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(c) });
+    const json = await res.json();
+    await refreshTenants();
+    if (json.id) await open(json.id);
+    else setBusy(false);
   }
 
-  async function reset(mode: "local" | "formance" = sim?.s.remote.enabled ? "formance" : "local") {
-    const s = ref.current;
-    if (!s) return;
-    const client = s.s.client;
-    const keepIntegrations = { ...s.s.integrations };
-    const keepEmployers = s.s.employers;
-    const keepCustomers = s.s.users.map((u) => u.name);
-    const fresh = initialState(client);
-    if (mode === "formance") {
-      const ledger = `${remote.prefix}-${Math.random().toString(36).slice(2, 10)}`;
-      const res = await fetch("/api/formance", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "ensureLedger", ledger }) });
-      if (!res.ok) return;
-      fresh.remote = { enabled: true, ledger };
-      fresh.ledger.name = ledger;
-    }
-    const preset = CLIENTS.find((c) => c.id === client.id);
-    const custom = customClients.find((c) => c.id === client.id);
-    await swap(fresh, { preset, custom: custom ? { name: client.name, segment: client.segment, payroll: "", accounting: "", customers: keepCustomers, employers: keepEmployers.map((e) => e.name) } : undefined });
-    s.s.integrations = keepIntegrations;
-    s.emit();
+  async function reset(mode?: "local" | "formance") {
+    if (!ref.current) return;
+    setBusy(true);
+    await ref.current.reset(mode ?? (ref.current.s.remote.enabled ? "formance" : "local")).catch((e) => setError((e as Error).message));
+    setBusy(false);
   }
 
-  const clients: Client[] = [...CLIENTS.map(toClient), ...customClients];
-  return { sim: ready ? sim : null, remote, reset, busy, traffic, setTraffic, clients, switchClient, createClient };
-}
-
-function toClient(p: ClientPreset): Client {
-  return { id: p.id, name: p.name, segment: p.segment, playbookId: p.playbookId };
+  return { sim: busy ? null : sim, busy, error, remote, storeKind, tenants, traffic, setTraffic, switchClient: open, createClient, reset };
 }

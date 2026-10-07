@@ -1,10 +1,11 @@
 "use client";
+import type { ClientSim } from "@/components/store";
 
 import { useState } from "react";
 import { Loader2, Play, Plus } from "lucide-react";
 import { NewCustomerSheet } from "./new-customer";
 import { balanceOf, code, toMinor } from "@/lib/ledger";
-import { Sim, acct, WALLET_ASSETS, USD, type RequestSpec } from "@/lib/sim";
+import { acct, call, WALLET_ASSETS, USD, type RequestSpec } from "@/lib/sim";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -31,7 +32,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-export function Customers({ sim }: { sim: Sim }) {
+export function Customers({ sim }: { sim: ClientSim }) {
   const { users, ledger, requests } = sim.s;
   const [selected, setSelected] = useState<string[]>(users[0] ? [users[0].id] : []);
   const [op, setOp] = useState<Op>("deposit");
@@ -60,17 +61,17 @@ export function Customers({ sim }: { sim: Sim }) {
       const base = { customerId: uid, op: OPS.find((o) => o.id === op)!.label, amount: toMinor(n, effAsset), asset: effAsset, rail: railName };
       switch (op) {
         case "deposit":
-          return { ...base, run: () => sim.deposit(uid, rail, effAsset, n) };
+          return { ...base, call: call("deposit", uid, rail, effAsset, n) };
         case "withdraw":
-          return { ...base, run: () => sim.withdraw(uid, rail, effAsset, n, sim.provider(rail).kind === "chain" ? "0x8f2c41d5e9a0b3c7f6e1d24a9b8c0e3f5a7d2a91" : "ext-bank-4821") };
+          return { ...base, call: call("withdraw", uid, rail, effAsset, n, sim.provider(rail).kind === "chain" ? "0x8f2c41d5e9a0b3c7f6e1d24a9b8c0e3f5a7d2a91" : "ext-bank-4821") };
         case "send":
-          return { ...base, op: `Transfer → ${users.find((u) => u.id === recipient)?.name ?? ""}`, run: () => sim.send(uid, recipient, effAsset, n) };
+          return { ...base, op: `Transfer → ${users.find((u) => u.id === recipient)?.name ?? ""}`, call: call("send", uid, recipient, effAsset, n) };
         case "convert":
-          return { ...base, op: `Convert → ${code(toAsset)}`, run: () => sim.convert(uid, effAsset, toAsset, n) };
+          return { ...base, op: `Convert → ${code(toAsset)}`, call: call("convert", uid, effAsset, toAsset, n) };
         case "card":
-          return { ...base, op: `Card auth · ${merchant}`, run: () => sim.authorize(uid, merchant, n) };
+          return { ...base, op: `Card auth · ${merchant}`, call: call("authorize", uid, merchant, n) };
         case "fee":
-          return { ...base, run: () => sim.chargeFee(uid, n) };
+          return { ...base, call: call("chargeFee", uid, n) };
       }
     });
     await sim.submit(specs);

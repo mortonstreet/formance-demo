@@ -1,21 +1,104 @@
 "use client";
+import type { ClientSim } from "@/components/store";
 
 import { useEffect, useState } from "react";
 import { ExternalLink, Loader2 } from "lucide-react";
 import { code } from "@/lib/ledger";
 import { INTEGRATIONS, type IntegrationDef } from "@/lib/clients";
-import type { Sim } from "@/lib/sim";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Section, Status, time } from "@/components/shared";
 
+type ChainStatus = {
+  configured: boolean;
+  address?: string;
+  eth?: string;
+  funded?: boolean;
+  token?: string | null;
+  tokenBalance?: string;
+  block?: number;
+  explorer?: { address: string; token: string | null };
+  error?: string;
+};
+
+function ChainPanel() {
+  const [st, setSt] = useState<ChainStatus | null>(null);
+  const [deploying, setDeploying] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const load = () => fetch("/api/chain").then((r) => r.json()).then(setSt).catch(() => setSt(null));
+  useEffect(() => {
+    load();
+  }, []);
+  async function deploy() {
+    setDeploying(true);
+    setErr(null);
+    const r = await fetch("/api/chain", { method: "POST" }).then((x) => x.json());
+    if (r.error) setErr(r.error);
+    await load();
+    setDeploying(false);
+  }
+  const state = !st ? "loading" : !st.configured ? "not configured" : !st.funded ? "needs gas" : !st.token ? "token not deployed" : "live";
+  return (
+    <Section title="Blockchain" action={st?.block ? <span className="font-mono text-xs text-muted-foreground">Base Sepolia · block {st.block.toLocaleString()}</span> : undefined}>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead className="pl-4">Network</TableHead>
+            <TableHead>Mode</TableHead>
+            <TableHead>Platform wallet</TableHead>
+            <TableHead className="text-right">Gas (ETH)</TableHead>
+            <TableHead>Token</TableHead>
+            <TableHead className="text-right">Treasury</TableHead>
+            <TableHead className="pr-4 text-right">Action</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          <TableRow>
+            <TableCell className="pl-4 font-medium">Base Sepolia</TableCell>
+            <TableCell>{st === null ? <Loader2 className="size-4 animate-spin text-muted-foreground" /> : <Status s={state === "live" ? "live" : state === "not configured" ? "sandbox" : "pending"} />}</TableCell>
+            <TableCell className="font-mono text-xs">
+              {st?.address ? (
+                <a href={st.explorer?.address} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:underline">{st.address} <ExternalLink className="size-3" /></a>
+              ) : (
+                "—"
+              )}
+            </TableCell>
+            <TableCell className="text-right font-mono tabular-nums">{st?.eth ? Number(st.eth).toFixed(5) : "—"}</TableCell>
+            <TableCell className="font-mono text-xs">
+              {st?.token ? (
+                <a href={st.explorer?.token ?? "#"} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:underline">fUSDC {st.token.slice(0, 8)}… <ExternalLink className="size-3" /></a>
+              ) : (
+                "—"
+              )}
+            </TableCell>
+            <TableCell className="text-right font-mono tabular-nums">{st?.tokenBalance ? Number(st.tokenBalance).toLocaleString("en-US") : "—"}</TableCell>
+            <TableCell className="pr-4 text-right">
+              {state === "token not deployed" && (
+                <Button size="xs" onClick={deploy} disabled={deploying}>{deploying && <Loader2 className="animate-spin" />} Deploy token</Button>
+              )}
+              {state === "needs gas" && <span className="text-xs text-muted-foreground">Fund wallet with Base Sepolia ETH</span>}
+              {state === "live" && <span className="text-xs text-muted-foreground">Deposits mint · payouts transfer</span>}
+            </TableCell>
+          </TableRow>
+          <TableRow>
+            <TableCell className="pl-4 font-medium">Solana Devnet</TableCell>
+            <TableCell><Status s="sandbox" /></TableCell>
+            <TableCell colSpan={5} className="pr-4 text-muted-foreground">Simulated</TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>
+      {(err || st?.error) && <div className="border-t px-4 py-2 text-xs text-red-600">{err ?? st?.error}</div>}
+    </Section>
+  );
+}
+
 type QboStatus = { configured: boolean; connected: boolean; environment: string; realmId?: string; company?: string; error?: string };
 
 const KIND: Record<string, string> = { psp: "Payment processor", bank: "Bank", chain: "Blockchain · testnet", card: "Card network" };
 
-export function Integrations({ sim }: { sim: Sim }) {
+export function Integrations({ sim }: { sim: ClientSim }) {
   const { integrations, providers, records, exceptions } = sim.s;
   const [qbo, setQbo] = useState<QboStatus | null>(null);
   const [connecting, setConnecting] = useState<string | null>(null);
@@ -109,6 +192,8 @@ export function Integrations({ sim }: { sim: Sim }) {
         <Table>{head}<TableBody>{rows("accounting")}</TableBody></Table>
       </Section>
 
+      <ChainPanel />
+
       <Section title="Money movement" action={<span className="text-xs text-muted-foreground">{providers.filter((p) => p.enabled).length} active</span>}>
         <Table>
           <TableHeader>
@@ -139,11 +224,7 @@ export function Integrations({ sim }: { sim: Sim }) {
                       checked={p.enabled}
                       disabled={p.enabled && n > 0}
                       onCheckedChange={(c) => {
-                        if (c) sim.enableProvider(p.id);
-                        else {
-                          p.enabled = false;
-                          sim.emit();
-                        }
+                        void sim.setProvider(p.id, Boolean(c));
                       }}
                     />
                   </TableCell>

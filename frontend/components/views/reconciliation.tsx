@@ -1,9 +1,10 @@
 "use client";
+import type { ClientSim } from "@/components/store";
 
 import { Fragment, useState } from "react";
 import { ChevronDown, ChevronRight, Zap } from "lucide-react";
 import { toMinor } from "@/lib/ledger";
-import { Sim, USD, USDC, type ReconException } from "@/lib/sim";
+import { call, USD, USDC, type ReconException, type Sim } from "@/lib/sim";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -27,17 +28,17 @@ const ACTIONS: Record<How, string> = {
   revert: "Revert ledger transaction",
 };
 
-export function Reconciliation({ sim }: { sim: Sim }) {
+export function Reconciliation({ sim }: { sim: ClientSim }) {
   const { exceptions, users, ledger } = sim.s;
   const [open, setOpen] = useState<string | null>(null);
   const stats = sim.reconStats();
   const target = users[0];
 
   const failures = [
-    { label: "Short settlement · Stripe $10,000", amount: 10_000, asset: USD, rail: "Stripe", run: () => sim.deposit(target.id, "stripe", USD, 10_000, "skim") },
-    { label: "Lost webhook · ACH $5,000", amount: 5_000, asset: USD, rail: "Partner Bank · ACH", run: () => sim.deposit(target.id, "ach", USD, 5_000, "lost") },
-    { label: "Duplicate webhook · Stripe $2,500", amount: 2_500, asset: USD, rail: "Stripe", run: () => sim.deposit(target.id, "stripe", USD, 2_500, "dup") },
-    { label: "Dropped transfer · Base Sepolia 1,000 USDC", amount: 1_000, asset: USDC, rail: "Base Sepolia", run: () => sim.withdraw(target.id, "base-sepolia", USDC, 1_000, "0x3b9e0c5a7f1d2e4b6a8c9d0e1f2a3b4c5d6e7f80", "drop") },
+    { label: "Short settlement · Stripe $10,000", amount: 10_000, asset: USD, rail: "Stripe", call: call("deposit", target.id, "stripe", USD, 10_000, "skim") },
+    { label: "Lost webhook · ACH $5,000", amount: 5_000, asset: USD, rail: "Partner Bank · ACH", call: call("deposit", target.id, "ach", USD, 5_000, "lost") },
+    { label: "Duplicate webhook · Stripe $2,500", amount: 2_500, asset: USD, rail: "Stripe", call: call("deposit", target.id, "stripe", USD, 2_500, "dup") },
+    { label: "Dropped transfer · Base Sepolia 1,000 USDC", amount: 1_000, asset: USDC, rail: "Base Sepolia", call: call("withdraw", target.id, "base-sepolia", USDC, 1_000, "0x3b9e0c5a7f1d2e4b6a8c9d0e1f2a3b4c5d6e7f80", "drop") },
   ];
 
   const options = (e: ReconException): How[] => {
@@ -49,7 +50,7 @@ export function Reconciliation({ sim }: { sim: Sim }) {
   };
 
   const resolve = (e: ReconException, how: How) =>
-    sim.submit([{ customerId: users.find((u) => e.account?.includes(`:${u.id}:`))?.id, op: `Resolve ${e.id} · ${ACTIONS[how]}`, rail: e.providerName, amount: Math.abs(e.expected - e.observed), asset: e.asset, run: () => sim.resolve(e.id, how) }]);
+    sim.submit([{ customerId: users.find((u) => e.account?.includes(`:${u.id}:`))?.id, op: `Resolve ${e.id} · ${ACTIONS[how]}`, rail: e.providerName, amount: Math.abs(e.expected - e.observed), asset: e.asset, call: call("resolve", e.id, how) }]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -72,7 +73,7 @@ export function Reconciliation({ sim }: { sim: Sim }) {
               <DropdownMenuContent align="end" className="w-72">
                 <DropdownMenuLabel className="text-xs text-muted-foreground">Customer: {target.name}</DropdownMenuLabel>
                 {failures.map((f) => (
-                  <DropdownMenuItem key={f.label} onClick={() => sim.submit([{ customerId: target.id, op: f.label.split(" · ")[0], amount: toMinor(f.amount, f.asset), asset: f.asset, rail: f.rail, run: f.run }])}>
+                  <DropdownMenuItem key={f.label} onClick={() => sim.submit([{ customerId: target.id, op: f.label.split(" · ")[0], amount: toMinor(f.amount, f.asset), asset: f.asset, rail: f.rail, call: f.call }])}>
                     {f.label}
                   </DropdownMenuItem>
                 ))}

@@ -1,9 +1,10 @@
 "use client";
+import type { ClientSim } from "@/components/store";
 
 import { useState } from "react";
 import { Check, Loader2 } from "lucide-react";
 import { code } from "@/lib/ledger";
-import { Sim, acct, USD } from "@/lib/sim";
+import { acct, call, USD } from "@/lib/sim";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -16,7 +17,7 @@ type Step = { label: string; detail?: string; state: "todo" | "running" | "done"
 const COUNTRIES = ["US", "CA", "GB", "DE", "FR", "CH", "MX", "BR", "AR", "IN", "SG", "HK", "AU", "JP", "NG"];
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export function NewCustomerSheet({ sim, open, onOpenChange, onCreated }: { sim: Sim; open: boolean; onOpenChange: (o: boolean) => void; onCreated: (id: string) => void }) {
+export function NewCustomerSheet({ sim, open, onOpenChange, onCreated }: { sim: ClientSim; open: boolean; onOpenChange: (o: boolean) => void; onCreated: (id: string) => void }) {
   const [type, setType] = useState<"individual" | "business">("individual");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -57,15 +58,14 @@ export function NewCustomerSheet({ sim, open, onOpenChange, onCreated }: { sim: 
 
     set(1, { state: "running" });
     await wait(300);
-    const u = sim.createUser(name.trim(), { type, email: email || undefined, country });
-    sim.emit();
+    const u = await sim.addCustomer(name.trim(), { type, email: email || undefined, country });
     onCreated(u.id);
     set(1, { state: "done", detail: `@${acct.wallet(u.id)}` });
 
     if (fund) {
       set(2, { state: "running" });
       const n = Number(amount);
-      const [row] = await sim.submit([{ customerId: u.id, op: "Deposit", amount: Math.round(n * 10 ** Number(effAsset.split("/")[1])), asset: effAsset, rail: sim.provider(rail).name, run: () => sim.deposit(u.id, rail, effAsset, n) }]);
+      const [row] = await sim.submit([{ customerId: u.id, op: "Deposit", amount: Math.round(n * 10 ** Number(effAsset.split("/")[1])), asset: effAsset, rail: sim.provider(rail).name, call: call("deposit", u.id, rail, effAsset, n) }]);
       set(2, row.status === "posted" ? { state: "done", detail: `tx #${row.txIds[0]}` } : { state: "failed", detail: row.error });
     }
   }

@@ -40,31 +40,44 @@ QBO_ENVIRONMENT=sandbox            # or production
 Integrations → QuickBooks Online → **Connect live** runs Intuit OAuth. Pushes create any missing GL accounts and then a
 `JournalEntry` with a link back to QuickBooks. Xero, NetSuite and all payroll systems are sandbox mocks.
 
-## How it works
+## Architecture
 
 ```
-Browser (Next.js on Vercel)
-  ├─ lib/ledger.ts     Formance Ledger v2–compatible engine
-  │                    double-entry · @world-only overdraft · atomic multi-posting
-  │                    reference idempotency · reverts · hash-chained log
-  ├─ lib/sim.ts        customers, wallets, providers, testnet clock,
-  │                    continuous reconciliation, failure injection
-  ├─ lib/scenarios.ts  P1 account playbooks
-  └─ /api/formance     server-side bridge to a real Formance stack (optional)
+Browser (Next.js UI)                    Vercel functions                         External
+────────────────────                    ────────────────                         ────────
+ClientSim (read helpers)  ──commands──▶  /api/t/[id]/cmd   ─┐
+   polls every 1.5s       ◀──state────   /api/t/[id]       ─┤ lease tenant ─▶ Supabase Postgres
+                                                            │                  tenants (state, version, lease)
+                                                            │                  ledger_transactions (SQL mirror)
+                                                            ▼
+                                         Sim(state, deps)   ── LedgerRemote ──▶ Formance stack (optional)
+                                         lib/sim.ts         ── ChainAdapter ──▶ Base Sepolia (viem, fUSDC)
+                                                            ── Accounting  ──▶ QuickBooks Online (optional)
 ```
 
-- **No credentials needed.** By default the built-in engine runs in the browser with the same rules Formance enforces, and state persists in localStorage. **Reset data** (engine menu) reseeds.
-- **Live Formance mode.** Set the env vars below and select **Formance stack** in the engine menu (sidebar footer). Each reset creates a fresh ledger (`demo-xxxx`) on your stack, and every transaction is committed to Formance first. The Formance transaction id is shown next to each local tx. Credentials stay server-side.
+- **Server-authoritative.** Every write is a command executed by the tenant's `Sim` on the server. The browser only renders state and sends commands.
+- **Dependency injection.** `Sim` takes `{ remote, chain, accounting }`. Without them it uses the built-in Formance-compatible engine and simulated rails. With them it commits to Formance, sends real testnet transactions, and posts to QuickBooks.
+- **Multi-tenant.** One row per client workspace in `tenants`. Writes are serialized with a 60s lease. Progress is persisted every 400ms during long commands (payroll, playbooks), so every viewer of `?t=<tenant>` sees it live.
+- **SQL mirror.** Every committed ledger transaction is also written to `ledger_transactions`, queryable in the Supabase table editor.
+- **Fallback.** Without `SUPABASE_*` env vars, state lives in server memory, which is fine for local dev.
 
-```env
-FORMANCE_STACK_URL=https://<org>-<stack>.<region>.formance.cloud   # or http://localhost:8080
-FORMANCE_CLIENT_ID=...          # Formance Cloud OAuth client credentials
-FORMANCE_CLIENT_SECRET=...
-# or: FORMANCE_TOKEN=...        # pre-issued bearer token
-# FORMANCE_LEDGER_PREFIX=demo
-```
+### Env vars (Vercel)
 
-For a local Formance stack: `./scripts/start-formance-local.sh`, then `FORMANCE_STACK_URL=http://localhost:8080` (no auth).
+| Var | Purpose |
+|---|---|
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Persistence (server only) |
+| `CHAIN_PRIVATE_KEY` | Testnet-only platform wallet on Base Sepolia |
+| `CHAIN_RPC_URL` | Optional, defaults to `https://sepolia.base.org` |
+| `FORMANCE_STACK_URL`, `FORMANCE_CLIENT_ID`, `FORMANCE_CLIENT_SECRET` | Optional live Formance stack |
+| `QBO_CLIENT_ID`, `QBO_CLIENT_SECRET` | Optional live QuickBooks Online |
+
+### Testnet
+
+1. Fund the platform wallet (shown in Integrations → Blockchain) with Base Sepolia ETH.
+2. Click **Deploy token**. This deploys `contracts/DemoUSD.sol` (fUSDC, 6 decimals) and stores its address in `app_config`.
+3. From then on, Base Sepolia deposits mint fUSDC into the platform wallet and payouts transfer it out. Hashes link to sepolia.basescan.org, and confirmations come from real receipts.
+
+Schema: `supabase/migrations/`.
 
 ## Run locally
 

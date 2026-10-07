@@ -73,7 +73,7 @@ export type ProviderRecord = {
   status: "pending" | "succeeded" | "confirmed" | "dropped";
   at: string;
   account?: string;
-  chain?: { hash: string; block: number; network: string; to?: string };
+  chain?: { hash: string; block: number; network: string; to?: string; live?: boolean; url?: string; confirmations?: number };
   settleAtBlock?: number;
   dropAtBlock?: number;
   inFlightTxId?: number;
@@ -131,7 +131,50 @@ export type Request = {
   ms?: number;
 };
 
-export type RequestSpec = { customerId?: string; customer?: string; op: string; amount?: number; asset?: string; rail?: string; run: () => Promise<unknown> };
+/** A serializable command: the client sends it, the server executes it against the tenant's Sim. */
+export type Call = { method: CallMethod; args: unknown[] };
+export const CALLABLE = ["deposit", "send", "convert", "withdraw", "authorize", "settle", "void", "refund", "chargeFee", "resolve", "revertTx"] as const;
+export type CallMethod = (typeof CALLABLE)[number];
+export const call = (method: CallMethod, ...args: unknown[]): Call => ({ method, args });
+
+export type RequestSpec = {
+  customerId?: string;
+  customer?: string;
+  op: string;
+  amount?: number;
+  asset?: string;
+  rail?: string;
+  call?: Call;
+  run?: () => Promise<unknown>; // server-internal multi-step flows only
+};
+
+/* ---------- injected dependencies (server provides real ones; defaults are in-process simulations) ---------- */
+export interface LedgerRemote {
+  createTransaction(ledger: string, input: L.TxInput): Promise<string>;
+  revert(ledger: string, id: string): Promise<string>;
+}
+export type ChainReceipt = { status: "pending" | "success" | "reverted"; block?: number };
+export interface ChainAdapter {
+  live: boolean;
+  network: string;
+  address: string;
+  token: string;
+  explorerTx(hash: string): string;
+  blockNumber(): Promise<number>;
+  transfer(to: string, amount: bigint): Promise<string>;
+  mint(to: string, amount: bigint): Promise<string>;
+  receipt(hash: string): Promise<ChainReceipt>;
+}
+export interface AccountingAdapter {
+  pushQuickBooks(input: { docNumber: string; privateNote: string; lines: Journal["lines"] }): Promise<{ id: string; url: string }>;
+}
+export type SimDeps = {
+  remote?: LedgerRemote;
+  chain?: ChainAdapter;
+  accounting?: AccountingAdapter;
+  delay?: number;
+  onChange?: () => void;
+};
 
 export type SimState = {
   version: 3;
@@ -152,6 +195,7 @@ export type SimState = {
   block: number;
   remote: { enabled: boolean; ledger: string | null };
   lastTxIds: number[];
+  tickAt?: number;
 };
 
 export const FX: Record<string, number> = {
@@ -187,6 +231,7 @@ export const PAYROLL = {
   employee: (e: string, id: string, asset: string) => `payroll:employees:${e}:${id.replace("_", "-")}:${L.code(asset).toLowerCase()}`,
 };
 export const PAYROLL_FEE = 0.005;
+export const CHAIN_CONFIRMATIONS = 2;
 
 const hex = (n: number) => Array.from({ length: n }, () => Math.floor(Math.random() * 16).toString(16)).join("");
 export const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "x";
@@ -222,8 +267,11 @@ export class Sim {
   private queue: Promise<unknown> = Promise.resolve();
   private snapshot = 0;
 
-  constructor(state?: SimState) {
+  deps: SimDeps;
+
+  constructor(state?: SimState, deps: SimDeps = {}) {
     this.s = state ?? initialState();
+    this.deps = deps;
   }
 
   /* ---------- store plumbing ---------- */
@@ -233,6 +281,7 @@ export class Sim {
   };
   getSnapshot = () => this.snapshot;
   emit() {
+    this.deps.onChange?.();
     this.snapshot++;
     this.listeners.forEach((l) => l());
   }
@@ -249,32 +298,31 @@ export class Sim {
     this.s.activity = this.s.activity.slice(0, 200);
   }
 
+  /** The real chain adapter, when this provider settles on a live testnet. */
+  private liveChain(providerId: string) {
+    const c = this.deps.chain;
+    return c?.live && providerId === "base-sepolia" ? c : null;
+  }
+
   provider(id: string) {
     return this.s.providers.find((p) => p.id === id)!;
   }
 
   /* ---------- ledger writes ---------- */
-  private async remote(action: string, body: Record<string, unknown>) {
-    const res = await fetch("/api/formance", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action, ledger: this.s.remote.ledger, ...body }),
-    });
-    const json = await res.json();
-    if (!res.ok) {
-      const code = json.code === "INSUFFICIENT_FUND" ? "INSUFFICIENT_FUND" : json.code === "CONFLICT" ? "CONFLICT" : "REMOTE";
-      throw new L.LedgerError(code, `Formance: ${json.error}`);
-    }
-    return json;
+  private get ledgerRemote() {
+    if (!this.s.remote.enabled || !this.s.remote.ledger) return null;
+    if (!this.deps.remote) throw new L.LedgerError("REMOTE", "Formance stack is not configured on the server");
+    return { api: this.deps.remote, ledger: this.s.remote.ledger };
   }
 
   post(input: L.TxInput, opts: { remoteDecides?: boolean } = {}): Promise<L.Tx> {
     return this.run(async () => {
       let remoteId: string | undefined;
-      if (this.s.remote.enabled) {
+      const r = this.ledgerRemote;
+      if (r) {
         // Fail fast locally with identical semantics, unless we want Formance itself to be the one rejecting.
         if (!opts.remoteDecides) L.check(this.s.ledger, input);
-        remoteId = (await this.remote("createTransaction", { ...input })).id;
+        remoteId = await r.api.createTransaction(r.ledger, input);
       }
       const tx = L.commit(this.s.ledger, input, remoteId);
       this.s.lastTxIds = [tx.id];
@@ -287,9 +335,8 @@ export class Sim {
       L.revertInput(this.s.ledger, id, metadata); // validates
       let remoteId: string | undefined;
       const original = this.s.ledger.txs[id];
-      if (this.s.remote.enabled && original.remoteId) {
-        remoteId = (await this.remote("revert", { id: original.remoteId })).id;
-      }
+      const r = this.ledgerRemote;
+      if (r && original.remoteId) remoteId = await r.api.revert(r.ledger, original.remoteId);
       const tx = L.revert(this.s.ledger, id, metadata, remoteId);
       this.s.lastTxIds = [tx.id];
       return tx;
@@ -338,11 +385,15 @@ export class Sim {
     for (let i = 0; i < specs.length; i++) {
       const r = rows[i];
       const started = performance.now();
-      const delay = opts.delay ?? 350 + Math.random() * 450;
+      const delay = opts.delay ?? this.deps.delay ?? 350 + Math.random() * 450;
       if (delay) await new Promise((res) => setTimeout(res, delay));
       const before = this.s.ledger.txs.length;
       try {
-        await specs[i].run();
+        const sp = specs[i];
+        if (sp.run) await sp.run();
+        else if (sp.call && (CALLABLE as readonly string[]).includes(sp.call.method)) {
+          await (this[sp.call.method] as (...a: unknown[]) => Promise<unknown>)(...sp.call.args);
+        } else throw new L.LedgerError("VALIDATION", "unknown command");
         r.status = "posted";
       } catch (e) {
         const err = e as L.LedgerError;
@@ -392,14 +443,14 @@ export class Sim {
     users.forEach((u, i) => {
       const k = [...this.s.client.id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 997, 7) / 997 + 0.55;
       const amt = Math.round(([15_840, 42_500, 9_200, 27_300][i % 4] * k) / 10) * 10;
-      specs.push({ customerId: u.id, op: "Deposit", amount: L.toMinor(amt, USD), asset: USD, rail: "Partner Bank · ACH", run: () => this.deposit(u.id, "ach", USD, amt) });
-      if (i % 2 === 0) specs.push({ customerId: u.id, op: "Deposit", amount: L.toMinor(8_200, USDC), asset: USDC, rail: "Base Sepolia", run: () => this.deposit(u.id, "base-sepolia", USDC, 8_200) });
+      specs.push({ customerId: u.id, op: "Deposit", amount: L.toMinor(amt, USD), asset: USD, rail: "Partner Bank · ACH", call: call("deposit", u.id, "ach", USD, amt) });
+      if (i % 2 === 0) specs.push({ customerId: u.id, op: "Deposit", amount: L.toMinor(8_200, USDC), asset: USDC, rail: "Base Sepolia", call: call("deposit", u.id, "base-sepolia", USDC, 8_200) });
     });
     if (users[0]) {
-      specs.push({ customerId: users[0].id, op: "Convert → EUR", amount: L.toMinor(3_390, USD), asset: USD, rail: "Ledger", run: () => this.convert(users[0].id, USD, EUR, 3_390) });
-      specs.push({ customerId: users[0].id, op: "Card auth · Lufthansa", amount: L.toMinor(750, USD), asset: USD, rail: "Visa", run: () => this.authorize(users[0].id, "Lufthansa", 750) });
+      specs.push({ customerId: users[0].id, op: "Convert → EUR", amount: L.toMinor(3_390, USD), asset: USD, rail: "Ledger", call: call("convert", users[0].id, USD, EUR, 3_390) });
+      specs.push({ customerId: users[0].id, op: "Card auth · Lufthansa", amount: L.toMinor(750, USD), asset: USD, rail: "Visa", call: call("authorize", users[0].id, "Lufthansa", 750) });
     }
-    if (users[1]) specs.push({ customerId: users[1].id, op: "Card auth · Uber", amount: L.toMinor(38.4, USD), asset: USD, rail: "Visa", run: () => this.authorize(users[1].id, "Uber", 38.4) });
+    if (users[1]) specs.push({ customerId: users[1].id, op: "Card auth · Uber", amount: L.toMinor(38.4, USD), asset: USD, rail: "Visa", call: call("authorize", users[1].id, "Uber", 38.4) });
     await this.submit(specs, { delay: 0 });
     this.reconcile();
     this.emit();
@@ -450,10 +501,17 @@ export class Sim {
     const p = this.provider(providerId);
     const user = this.s.users.find((u) => u.id === userId)!;
     const amount = L.toMinor(major, asset);
-    const ref = this.refFor(providerId);
     const observed = failure === "skim" ? Math.round(amount * 0.985) : amount;
-    const chain = p.kind === "chain" ? { hash: ref, block: this.s.block, network: p.id } : undefined;
-    this.record({ providerId, ref, kind: "pay-in", asset, amount: observed, status: chain ? "confirmed" : "succeeded", account: acct.wallet(userId), chain });
+    const live = this.liveChain(providerId);
+    // On a live testnet the deposit is a real on-chain mint into the platform wallet; the tx hash is the reference.
+    const ref = live ? await live.mint(live.address, BigInt(observed)) : this.refFor(providerId);
+    const chain =
+      p.kind === "chain"
+        ? live
+          ? { hash: ref, block: 0, network: p.id, to: live.address, live: true, url: live.explorerTx(ref) }
+          : { hash: ref, block: this.s.block, network: p.id }
+        : undefined;
+    this.record({ providerId, ref, kind: "pay-in", asset, amount: observed, status: live ? "pending" : chain ? "confirmed" : "succeeded", account: acct.wallet(userId), chain });
 
     if (failure === "lost") {
       this.log("warn", `${p.name} webhook lost`, `${p.name} settled ${L.formatAmount(amount, asset)} (${short(ref)}) but our app never received the event. Ledger was not credited.`);
@@ -462,7 +520,7 @@ export class Sim {
     const input: L.TxInput = {
       postings: [{ source: "world", destination: acct.wallet(userId), amount, asset }],
       reference: ref,
-      metadata: { type: "deposit", provider: providerId, provider_ref: ref, external_amount: String(amount), customer: user.name },
+      metadata: { type: "deposit", provider: providerId, provider_ref: ref, external_amount: String(amount), customer: user.name, ...(live ? { tx_hash: ref, network: live.network } : {}) },
     };
     const tx = await this.post(input);
     this.log("ok", `${user.name} deposited ${L.formatAmount(amount, asset)} via ${p.name}`, `@world → @${acct.wallet(userId)}`, [tx.id]);
@@ -532,11 +590,17 @@ export class Sim {
   /** Two-phase payout: account → in-flight now, in-flight → @world when the rail confirms. */
   async payout(account: string, providerId: string, asset: string, amount: number, destination: string, opts: { failure?: "drop"; meta?: L.Metadata } = {}) {
     const p = this.provider(providerId);
-    const ref = this.refFor(providerId);
+    const postings = [{ source: account, destination: acct.inFlight(providerId), amount, asset }];
+    const live = !opts.failure && /^0x[0-9a-fA-F]{40}$/.test(destination) ? this.liveChain(providerId) : null;
+    let ref = this.refFor(providerId);
+    if (live) {
+      L.check(this.s.ledger, { postings }); // never broadcast a transfer the ledger would reject
+      ref = await live.transfer(destination, BigInt(amount));
+    }
     const tx = await this.post({
-      postings: [{ source: account, destination: acct.inFlight(providerId), amount, asset }],
+      postings,
       reference: ref,
-      metadata: { type: "payout", provider: providerId, provider_ref: ref, external_amount: String(amount), destination, ...(opts.meta ?? {}) },
+      metadata: { type: "payout", provider: providerId, provider_ref: ref, external_amount: String(amount), destination, ...(live ? { tx_hash: ref, network: live.network } : {}), ...(opts.meta ?? {}) },
     });
     const isChain = p.kind === "chain";
     this.record({
@@ -547,7 +611,11 @@ export class Sim {
       amount,
       status: "pending",
       account,
-      chain: isChain ? { hash: ref, block: this.s.block + 1, network: p.id, to: destination } : undefined,
+      chain: isChain
+        ? live
+          ? { hash: ref, block: 0, network: p.id, to: destination, live: true, url: live.explorerTx(ref) }
+          : { hash: ref, block: this.s.block + 1, network: p.id, to: destination }
+        : undefined,
       settleAtBlock: this.s.block + (isChain ? 4 : 3),
       dropAtBlock: opts.failure === "drop" ? this.s.block + 3 : undefined,
       inFlightTxId: tx.id,
@@ -638,21 +706,43 @@ export class Sim {
   }
 
   /* ---------- provider simulation / testnet clock ---------- */
-  async tick() {
-    this.s.block += 1;
+  async tick(steps = 1) {
+    const chain = this.deps.chain?.live ? this.deps.chain : null;
+    if (chain) {
+      try {
+        this.s.block = Math.max(this.s.block, await chain.blockNumber());
+      } catch {
+        /* RPC hiccup: try again next tick */
+      }
+    } else this.s.block += Math.max(1, Math.floor(steps));
     for (const r of this.s.records) {
       if (r.status !== "pending") continue;
-      if (r.dropAtBlock && this.s.block >= r.dropAtBlock) {
+      if (r.chain?.live) {
+        if (!chain) continue;
+        const rc = await chain.receipt(r.chain.hash).catch(() => ({ status: "pending" as const, block: undefined }));
+        if (rc.status === "pending") continue;
+        if (rc.status === "reverted") {
+          r.status = "dropped";
+          continue;
+        }
+        r.chain.block = rc.block!;
+        r.chain.confirmations = this.s.block - rc.block! + 1;
+        if (r.chain.confirmations < CHAIN_CONFIRMATIONS) continue;
+        if (r.kind === "pay-in") {
+          r.status = "confirmed";
+          continue;
+        }
+      } else if (r.dropAtBlock && this.s.block >= r.dropAtBlock) {
         r.status = "dropped";
         this.log("error", `${r.providerName}: transfer ${short(r.ref)} dropped`, `The rail never delivered ${L.formatAmount(r.amount, r.asset)}. Funds are stranded in @${acct.inFlight(r.providerId)}.`);
         continue;
       }
-      if (r.settleAtBlock && this.s.block >= r.settleAtBlock) {
+      if (r.chain?.live || (r.settleAtBlock && this.s.block >= r.settleAtBlock)) {
         try {
           const tx = await this.post({
             postings: [{ source: acct.inFlight(r.providerId), destination: "world", amount: r.amount, asset: r.asset }],
             reference: `${r.ref}:settled`,
-            metadata: { type: "payout_settled", provider: r.providerId, provider_ref: r.ref, ...(r.chain ? { tx_hash: r.chain.hash, block: String(this.s.block) } : {}) },
+            metadata: { type: "payout_settled", provider: r.providerId, provider_ref: r.ref, ...(r.chain ? { tx_hash: r.chain.hash, block: String(r.chain.block || this.s.block), ...(r.chain.live ? { network: r.chain.network } : {}) } : {}) },
           });
           r.status = r.chain ? "confirmed" : "succeeded";
           this.log("ok", `${r.providerName} confirmed payout ${short(r.ref)}`, `${L.formatAmount(r.amount, r.asset)} left the platform's books`, [tx.id]);
@@ -921,15 +1011,10 @@ export class Sim {
     this.emit();
     try {
       if (target.conn.status === "live" && target.def.id === "quickbooks") {
-        const res = await fetch("/api/integrations/quickbooks/journal", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ docNumber: j.id, privateNote: `${j.source} · ledger txs ${j.txIds.map((t) => "#" + t).join(" ")}`, lines: j.lines }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
-        j.externalId = data.id;
-        j.url = data.url;
+        if (!this.deps.accounting) throw new Error("QuickBooks is only reachable from the server");
+        const r = await this.deps.accounting.pushQuickBooks({ docNumber: j.id, privateNote: `${j.source} · ledger txs ${j.txIds.map((t) => "#" + t).join(" ")}`, lines: j.lines });
+        j.externalId = r.id;
+        j.url = r.url;
       } else {
         await new Promise((r) => setTimeout(r, 700 + Math.random() * 500));
         j.externalId =
@@ -953,17 +1038,17 @@ export class Sim {
     const amt = (lo: number, hi: number) => Math.round((lo + Math.random() * (hi - lo)) * 100) / 100;
     const merchants = ["Uber", "Lufthansa", "AWS", "Notion", "Airbnb", "Starbucks", "Apple"];
     const options: (() => RequestSpec)[] = [
-      () => { const a = amt(200, 5000); return { customerId: u.id, op: "Deposit", amount: L.toMinor(a, USD), asset: USD, rail: "Stripe", run: () => this.deposit(u.id, "stripe", USD, a) }; },
-      () => { const a = amt(500, 8000); return { customerId: u.id, op: "Deposit", amount: L.toMinor(a, USDC), asset: USDC, rail: "Base Sepolia", run: () => this.deposit(u.id, "base-sepolia", USDC, a) }; },
-      () => { const a = amt(20, 900); return { customerId: u.id, op: `Transfer → ${other.name}`, amount: L.toMinor(a, USD), asset: USD, rail: "Ledger", run: () => this.send(u.id, other.id, USD, a) }; },
-      () => { const a = amt(100, 1500); return { customerId: u.id, op: "Convert → USDC", amount: L.toMinor(a, USD), asset: USD, rail: "Ledger", run: () => this.convert(u.id, USD, USDC, a) }; },
-      () => { const a = amt(8, 400); const m = pick(merchants); return { customerId: u.id, op: `Card auth · ${m}`, amount: L.toMinor(a, USD), asset: USD, rail: "Visa", run: () => this.authorize(u.id, m, a) }; },
-      () => { const a = amt(50, 1200); return { customerId: u.id, op: "Withdraw", amount: L.toMinor(a, USDC), asset: USDC, rail: "Base Sepolia", run: () => this.withdraw(u.id, "base-sepolia", USDC, a, "0x" + hex(40)) }; },
+      () => { const a = amt(200, 5000); return { customerId: u.id, op: "Deposit", amount: L.toMinor(a, USD), asset: USD, rail: "Stripe", call: call("deposit", u.id, "stripe", USD, a) }; },
+      () => { const a = amt(500, 8000); return { customerId: u.id, op: "Deposit", amount: L.toMinor(a, USDC), asset: USDC, rail: "Base Sepolia", call: call("deposit", u.id, "base-sepolia", USDC, a) }; },
+      () => { const a = amt(20, 900); return { customerId: u.id, op: `Transfer → ${other.name}`, amount: L.toMinor(a, USD), asset: USD, rail: "Ledger", call: call("send", u.id, other.id, USD, a) }; },
+      () => { const a = amt(100, 1500); return { customerId: u.id, op: "Convert → USDC", amount: L.toMinor(a, USD), asset: USD, rail: "Ledger", call: call("convert", u.id, USD, USDC, a) }; },
+      () => { const a = amt(8, 400); const m = pick(merchants); return { customerId: u.id, op: `Card auth · ${m}`, amount: L.toMinor(a, USD), asset: USD, rail: "Visa", call: call("authorize", u.id, m, a) }; },
+      () => { const a = amt(50, 1200); return { customerId: u.id, op: "Withdraw", amount: L.toMinor(a, USDC), asset: USDC, rail: "Base Sepolia", call: call("withdraw", u.id, "base-sepolia", USDC, a, "0x" + hex(40)) }; },
     ];
     const open = this.s.holds.filter((h) => h.status === "AUTHORIZED");
     if (open.length && Math.random() < 0.3) {
       const h = pick(open);
-      return { customerId: h.userId, op: `Settle · ${h.merchant}`, amount: h.amount, asset: USD, rail: "Visa", run: () => this.settle(h.id) };
+      return { customerId: h.userId, op: `Settle · ${h.merchant}`, amount: h.amount, asset: USD, rail: "Visa", call: call("settle", h.id) };
     }
     return pick(options)();
   }

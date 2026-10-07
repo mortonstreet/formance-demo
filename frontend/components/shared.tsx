@@ -226,7 +226,11 @@ export function TxTable({ txs, onRevert, compact }: { txs: Tx[]; onRevert?: (id:
                           {Object.entries(tx.metadata).map(([k, v]) => (
                             <Fragment key={k}>
                               <span className="truncate text-muted-foreground">{k.replace("com.formance.spec/state/", "")}</span>
-                              <span className="truncate font-mono">{v}</span>
+                              {k === "tx_hash" && tx.metadata.network === "base-sepolia" ? (
+                                <a href={`https://sepolia.basescan.org/tx/${v}`} target="_blank" rel="noreferrer" className="truncate font-mono text-sky-700 hover:underline">{v}</a>
+                              ) : (
+                                <span className="truncate font-mono">{v}</span>
+                              )}
                             </Fragment>
                           ))}
                           {tx.remoteId && (

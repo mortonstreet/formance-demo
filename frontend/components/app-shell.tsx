@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   BookOpenText,
   Building2,
@@ -86,7 +86,8 @@ const ALL: NavItem[] = NAV.flatMap((g) => g.items);
 
 export function AppShell() {
   const lab = useLab();
-  const { sim, remote, reset, busy, traffic, setTraffic, clients, switchClient, createClient } = lab;
+  const { sim, remote, reset, busy, traffic, setTraffic, tenants, switchClient, createClient, storeKind, error } = lab;
+  const lastClient = useRef<{ id: string; name: string; segment: string } | null>(null);
   const [view, setView] = useState<View>("overview");
   const [filter, setFilter] = useState("");
   const [working, setWorking] = useState(false);
@@ -106,7 +107,8 @@ export function AppShell() {
   const pending = sim?.s.requests.filter((r) => r.status === "pending").length ?? 0;
   const drafts = sim?.s.journals.filter((j) => j.status === "draft" || j.status === "failed").length ?? 0;
   const r = sim?.s.remote;
-  const client = sim?.s.client;
+  if (sim) lastClient.current = sim.s.client;
+  const client = sim?.s.client ?? lastClient.current;
 
   async function run(fn: () => Promise<unknown>) {
     setWorking(true);
@@ -142,7 +144,7 @@ export function AppShell() {
                 </DropdownMenuTrigger>
                 <DropdownMenuContent side="bottom" align="start" className="w-72">
                   <DropdownMenuLabel className="text-xs text-muted-foreground">Client workspaces</DropdownMenuLabel>
-                  {clients.map((c) => (
+                  {tenants.map((c) => (
                     <DropdownMenuItem key={c.id} disabled={working || busy} onClick={() => run(() => switchClient(c.id))}>
                       <div className="grid flex-1 leading-tight">
                         <span>{c.name}</span>
@@ -196,7 +198,9 @@ export function AppShell() {
                   </SidebarMenuButton>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent side="top" align="start" className="w-64">
-                  <DropdownMenuLabel className="text-xs text-muted-foreground">Ledger engine</DropdownMenuLabel>
+                  <DropdownMenuLabel className="text-xs text-muted-foreground">
+                    Ledger engine · state in {storeKind === "supabase" ? "Supabase" : "server memory"}
+                  </DropdownMenuLabel>
                   <DropdownMenuItem disabled={working || !r?.enabled} onClick={() => run(() => reset("local"))}>
                     <Database /> Local engine
                   </DropdownMenuItem>
@@ -244,8 +248,7 @@ export function AppShell() {
                     <DropdownMenuItem
                       key={n}
                       onClick={() => {
-                        const specs = Array.from({ length: n }, () => sim.randomSpec()).filter((x) => x !== null);
-                        sim.submit(specs, { delay: 120 });
+                        void sim.simulate(n);
                       }}
                     >
                       Generate {n} transactions
@@ -257,6 +260,7 @@ export function AppShell() {
           </div>
         </header>
         <div className="flex-1 p-4 md:p-6">
+          {error && <div className="mb-4 rounded-[8px] border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
           {!sim || busy ? (
             <div className="flex flex-col gap-3">
               <Skeleton className="h-20 w-full" />

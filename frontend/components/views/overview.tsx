@@ -1,7 +1,7 @@
 "use client";
+import type { ClientSim } from "@/components/store";
 
 import { code, trialBalance } from "@/lib/ledger";
-import type { Sim } from "@/lib/sim";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Money, RequestsTable, Section, TxTable } from "@/components/shared";
@@ -22,7 +22,7 @@ export function Stats({ items }: { items: StatItem[] }) {
   );
 }
 
-export function Overview({ sim }: { sim: Sim }) {
+export function Overview({ sim }: { sim: ClientSim }) {
   const { ledger, requests } = sim.s;
   const tb = trialBalance(ledger);
   const balanced = Object.values(tb).every((v) => v === 0);

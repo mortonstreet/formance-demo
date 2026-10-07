@@ -1,10 +1,10 @@
 "use client";
+import type { ClientSim } from "@/components/store";
 
 import { Fragment, useState } from "react";
 import { ChevronRight, ExternalLink, Loader2, Send } from "lucide-react";
 import { buildJournal, usd, type JournalLine } from "@/lib/accounting";
 import { INTEGRATIONS } from "@/lib/clients";
-import type { Sim } from "@/lib/sim";
 import type { View } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -48,7 +48,7 @@ export function LinesTable({ lines }: { lines: JournalLine[] }) {
   );
 }
 
-export function Accounting({ sim, go }: { sim: Sim; go: (v: View, filter?: string) => void }) {
+export function Accounting({ sim, go }: { sim: ClientSim; go: (v: View, filter?: string) => void }) {
   const { journals, ledger } = sim.s;
   const [open, setOpen] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -63,8 +63,7 @@ export function Accounting({ sim, go }: { sim: Sim; go: (v: View, filter?: strin
 
   async function createAndPush() {
     setCreating(true);
-    const j = sim.createJournal(unposted, `Ledger sync · ${unposted.length} transactions`);
-    if (target) await sim.pushJournal(j.id);
+    await sim.journalCreate(Boolean(target)).catch(() => undefined);
     setCreating(false);
   }
 

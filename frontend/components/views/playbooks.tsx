@@ -1,4 +1,5 @@
 "use client";
+import type { ClientSim } from "@/components/store";
 
 import { Fragment, useState } from "react";
 import { ChevronRight, Loader2, Play } from "lucide-react";
@@ -16,7 +17,7 @@ import { cn } from "@/lib/utils";
 
 type Row = { step: ScenarioStep; status: "queued" | "pending" | "posted" | "rejected"; tx?: Tx; error?: string };
 
-export function Playbooks({ sim, go }: { sim: Sim; go: (v: View, filter?: string) => void }) {
+export function Playbooks({ sim, go }: { sim: ClientSim; go: (v: View, filter?: string) => void }) {
   const [id, setId] = useState(PLAYBOOKS.find((p) => p.id === sim.s.client.playbookId)?.id ?? PLAYBOOKS[0].id);
   const [before, setBefore] = useState<Record<string, Record<string, number>>>({});
   const pb = PLAYBOOKS.find((p) => p.id === id)!;
@@ -51,7 +52,9 @@ export function Playbooks({ sim, go }: { sim: Sim; go: (v: View, filter?: string
       setRows([...state]);
       await new Promise((r) => setTimeout(r, 400 + Math.random() * 300));
       try {
-        state[i].tx = await sim.runScenarioStep(steps[i], { runId, index: i, accountId: pb.id, mismatch: mismatch && i === lastExternal });
+        const r = await sim.scenarioStep({ playbookId: pb.id, amount: n, index: i, runId, mismatch: mismatch && i === lastExternal });
+        state[i].tx = r.tx;
+        if (r.invariants) setChecks(r.invariants);
         state[i].status = "posted";
       } catch (e) {
         state[i].status = "rejected";

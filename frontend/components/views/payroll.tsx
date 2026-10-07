@@ -1,4 +1,5 @@
 "use client";
+import type { ClientSim } from "@/components/store";
 
 import { Fragment, useState } from "react";
 import { ChevronRight, ExternalLink, Loader2, Play, RefreshCw } from "lucide-react";
@@ -22,7 +23,7 @@ function period() {
   return `${f(start)} – ${f(end)}`;
 }
 
-export function Payroll({ sim, go }: { sim: Sim; go: (v: View, filter?: string) => void }) {
+export function Payroll({ sim, go }: { sim: ClientSim; go: (v: View, filter?: string) => void }) {
   const { employers, payrollRuns, records, journals, block } = sim.s;
   const source = sim.connected("payroll");
   const gl = sim.connected("accounting");
@@ -124,8 +125,7 @@ export function Payroll({ sim, go }: { sim: Sim; go: (v: View, filter?: string) 
                       <Select
                         value={e.payout}
                         onValueChange={(v) => {
-                          e.payout = v as "USDC" | "USD";
-                          sim.emit();
+                          void sim.setEmployeePayout(employer.id, e.id, v as "USDC" | "USD");
                         }}
                       >
                         <SelectTrigger size="sm" className="w-48"><SelectValue /></SelectTrigger>
@@ -215,18 +215,20 @@ export function Payroll({ sim, go }: { sim: Sim; go: (v: View, filter?: string) 
                               <TableBody>
                                 {run.lines.map((l, i) => {
                                   const r = recs[i];
-                                  const conf = r?.chain ? Math.min(3, Math.max(0, block - r.chain.block + 1)) : null;
+                                  const conf = r?.chain ? (r.chain.live ? r.chain.confirmations ?? 0 : Math.min(3, Math.max(0, block - r.chain.block + 1))) : null;
                                   return (
                                     <TableRow key={l.employeeId}>
                                       <TableCell className="pl-4">{l.name}</TableCell>
                                       <TableCell className="text-muted-foreground">{l.payout === "USDC" ? "Base Sepolia" : "ACH"}</TableCell>
-                                      <TableCell className="font-mono text-xs text-muted-foreground">{short(l.ref)}</TableCell>
+                                      <TableCell className="font-mono text-xs text-muted-foreground">
+                                        {r?.chain?.url ? <a href={r.chain.url} target="_blank" rel="noreferrer" className="text-sky-700 hover:underline">{short(l.ref)} ↗</a> : short(l.ref)}
+                                      </TableCell>
                                       <TableCell className="text-right"><Money v={l.amount} asset={l.asset} /></TableCell>
                                       <TableCell className="pr-4">
                                         {r ? (
                                           <span className="flex items-center gap-2">
                                             <Status s={r.status} loading={r.status === "pending"} />
-                                            {conf !== null && r.status === "pending" && <span className="font-mono text-xs text-muted-foreground">{conf}/3</span>}
+                                            {conf !== null && r.status === "pending" && <span className="font-mono text-xs text-muted-foreground">{r.chain?.live ? `${conf} conf` : `${conf}/3`}</span>}
                                           </span>
                                         ) : (
                                           <span className="text-xs text-muted-foreground">queued</span>

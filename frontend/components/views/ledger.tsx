@@ -1,9 +1,10 @@
 "use client";
+import type { ClientSim } from "@/components/store";
 
 import { useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import { trialBalance } from "@/lib/ledger";
-import type { Sim } from "@/lib/sim";
+import { call } from "@/lib/sim";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -11,7 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Addr, Empty, Money, Section, TxTable, time } from "@/components/shared";
 import { cn } from "@/lib/utils";
 
-export function Ledger({ sim, filter, setFilter }: { sim: Sim; filter: string; setFilter: (f: string) => void }) {
+export function Ledger({ sim, filter, setFilter }: { sim: ClientSim; filter: string; setFilter: (f: string) => void }) {
   const { ledger } = sim.s;
   const tb = trialBalance(ledger);
   const q = filter.replace(/^@/, "");
@@ -34,7 +35,7 @@ export function Ledger({ sim, filter, setFilter }: { sim: Sim; filter: string; s
     .sort(([a], [b]) => a.localeCompare(b));
 
   const revert = (id: number) =>
-    sim.submit([{ op: `Revert #${id}`, rail: "Ledger", run: () => sim.revertTx(id, { reason: "manual_revert" }) }]);
+    sim.submit([{ op: `Revert #${id}`, rail: "Ledger", call: call("revertTx", id, { reason: "manual_revert" }) }]);
 
   return (
     <Tabs defaultValue="transactions" className="gap-4">
