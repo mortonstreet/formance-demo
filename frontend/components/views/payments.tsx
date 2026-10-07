@@ -8,7 +8,7 @@ import { ConfirmDialog, type ConfirmRequest } from "@/components/confirm-dialog"
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Empty, Money, Section, Status, short, time } from "@/components/shared";
+import { ChainRef, Empty, Money, Section, Status, short, time } from "@/components/shared";
 
 export function Payments({ sim }: { sim: ClientSim }) {
   const { holds, records, users, block } = sim.s;
@@ -124,7 +124,7 @@ export function Payments({ sim }: { sim: ClientSim }) {
                 return (
                   <TableRow key={r.id}>
                     <TableCell className="pl-4 font-mono text-xs">
-                      {r.chain?.url ? <a href={r.chain.url} target="_blank" rel="noreferrer" className="text-sky-700 hover:underline">{short(r.ref)} ↗</a> : short(r.ref)}
+                      <ChainRef r={r} />
                     </TableCell>
                     <TableCell className="font-mono text-xs text-muted-foreground">{time(r.at)}</TableCell>
                     <TableCell>{r.providerName}</TableCell>

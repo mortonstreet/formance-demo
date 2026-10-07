@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Empty, Initials, Money, Section, Status, short, time } from "@/components/shared";
+import { ChainRef, Empty, Initials, Money, Section, Status, short, time } from "@/components/shared";
 import { LinesTable } from "./accounting";
 import { cn } from "@/lib/utils";
 
@@ -221,7 +221,7 @@ export function Payroll({ sim, go }: { sim: ClientSim; go: (v: View, filter?: st
                                       <TableCell className="pl-4">{l.name}</TableCell>
                                       <TableCell className="text-muted-foreground">{l.payout === "USDC" ? "Base Sepolia" : "ACH"}</TableCell>
                                       <TableCell className="font-mono text-xs text-muted-foreground">
-                                        {r?.chain?.url ? <a href={r.chain.url} target="_blank" rel="noreferrer" className="text-sky-700 hover:underline">{short(l.ref)} ↗</a> : short(l.ref)}
+                                        {r ? <ChainRef r={r} /> : short(l.ref)}
                                       </TableCell>
                                       <TableCell className="text-right"><Money v={l.amount} asset={l.asset} /></TableCell>
                                       <TableCell className="pr-4">

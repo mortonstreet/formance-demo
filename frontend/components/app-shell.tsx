@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
+  BadgeCheck,
   BookOpenText,
   Building2,
   Cable,
@@ -53,6 +54,7 @@ import {
 } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Overview } from "./views/overview";
+import { Capabilities } from "./views/capabilities";
 import { Customers } from "./views/customers";
 import { Payments } from "./views/payments";
 import { Ledger } from "./views/ledger";
@@ -66,10 +68,11 @@ import { NewClientSheet } from "./views/new-client";
 import { UnlockDialog } from "./unlock-dialog";
 import { cn } from "@/lib/utils";
 
-export type View = "overview" | "customers" | "payments" | "ledger" | "reconciliation" | "tieout" | "payroll" | "playbooks" | "integrations" | "accounting";
+export type View = "capabilities" | "overview" | "customers" | "payments" | "ledger" | "reconciliation" | "tieout" | "payroll" | "playbooks" | "integrations" | "accounting";
 type NavItem = { id: View; label: string; icon: React.ComponentType };
 const NAV: { group: string; items: NavItem[] }[] = [
   { group: "Application", items: [
+    { id: "capabilities", label: "Capabilities", icon: BadgeCheck },
     { id: "overview", label: "Overview", icon: LayoutDashboard },
     { id: "customers", label: "Customers", icon: Users },
     { id: "payments", label: "Payments", icon: CreditCard },
@@ -96,7 +99,7 @@ export function AppShell() {
   const [unlocking, setUnlocking] = useState(false);
   const readOnly = !access.canEdit;
   const lastClient = useRef<{ id: string; name: string; segment: string } | null>(null);
-  const [view, setView] = useState<View>("overview");
+  const [view, setView] = useState<View>("capabilities");
   const [filter, setFilter] = useState("");
   const [working, setWorking] = useState(false);
   const [newClient, setNewClient] = useState(false);
@@ -288,6 +291,7 @@ export function AppShell() {
             </div>
           ) : (
             <>
+              {view === "capabilities" && <Capabilities sim={sim} go={go} storeKind={storeKind} readOnly={readOnly} />}
               {view === "overview" && <Overview sim={sim} />}
               {view === "customers" && <Customers sim={sim} />}
               {view === "payments" && <Payments sim={sim} />}

@@ -276,11 +276,10 @@ function Trace({ tx, s }: { tx: Tx; s: SimState }) {
     [
       rec?.chain ? "Chain" : "Rail",
       rec ? (
-        rec.chain?.url ? (
-          <a href={rec.chain.url} target="_blank" rel="noreferrer" className="font-mono text-sky-700 hover:underline">{short(rec.ref)} ↗</a>
-        ) : (
-          `${rec.providerName} · ${short(rec.ref)}${conf ? ` · ${conf.n}/${conf.of}` : ""}`
-        )
+        <span className="inline-flex items-center gap-1.5">
+          {rec.providerName} · <ChainRef r={rec} />
+          {conf ? <span className="text-muted-foreground">{conf.n}/{conf.of}</span> : null}
+        </span>
       ) : (
         "Internal, no external leg"
       ),
@@ -300,5 +299,25 @@ function Trace({ tx, s }: { tx: Tx; s: SimState }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+/** A rail/chain reference: a Basescan link when the transfer is really on-chain, otherwise marked as simulated. */
+export function ChainRef({ r }: { r: { ref: string; chain?: { live?: boolean; url?: string } } }) {
+  if (r.chain?.url)
+    return (
+      <a href={r.chain.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-mono text-xs text-sky-700 hover:underline" title="View on Basescan">
+        {short(r.ref)} ↗
+      </a>
+    );
+  return (
+    <span className="inline-flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
+      {short(r.ref)}
+      {r.chain && (
+        <span className="rounded-[4px] border border-dashed px-1 font-sans text-[10px] uppercase tracking-wide" title="Simulated hash: not on a public network. Fund the testnet wallet in Integrations to go on-chain.">
+          sim
+        </span>
+      )}
+    </span>
   );
 }

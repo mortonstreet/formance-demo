@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, ExternalLink, Send, Zap } from "lucide-react";
+import { ChevronDown, ChevronRight, Send, Zap } from "lucide-react";
 import type { ClientSim } from "@/components/store";
 import type { View } from "@/components/app-shell";
 import { toMinor } from "@/lib/ledger";
@@ -11,7 +11,7 @@ import { INTEGRATIONS } from "@/lib/clients";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Empty, Money, PostingsTable, Section, Status, short, time } from "@/components/shared";
+import { ChainRef, Empty, Money, PostingsTable, Section, Status, short, time } from "@/components/shared";
 import { Stats } from "./overview";
 import { cn } from "@/lib/utils";
 
@@ -112,11 +112,7 @@ export function TieOut({ sim, go }: { sim: ClientSim; go: (v: View, filter?: str
                     </TableCell>
                     <TableCell className="text-right">{row.expected !== undefined ? <Money v={row.expected} asset={r.asset} /> : "—"}</TableCell>
                     <TableCell className="font-mono text-xs" onClick={(e) => e.stopPropagation()}>
-                      {r.chain?.url ? (
-                        <a href={r.chain.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sky-700 hover:underline">{short(r.ref)} <ExternalLink className="size-3" /></a>
-                      ) : (
-                        <span className="text-muted-foreground">{short(r.ref)}</span>
-                      )}
+                      <ChainRef r={r} />
                       {row.conf && <span className="ml-1.5 text-muted-foreground">{r.status === "dropped" ? "dropped" : `${row.conf.n}/${row.conf.of}`}</span>}
                     </TableCell>
                     <TableCell className={cn("text-right", diff && "text-red-600")}><Money v={row.observed} asset={r.asset} className={diff ? "text-red-600" : ""} /></TableCell>
