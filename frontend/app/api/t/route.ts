@@ -1,3 +1,4 @@
+import { canEdit, viewOnly } from "@/lib/server/access";
 import { connection } from "next/server";
 import { createTenant, listTenants } from "@/lib/server/tenant";
 import { getStore } from "@/lib/server/store";
@@ -8,6 +9,7 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  if (!(await canEdit())) return viewOnly();
   const body = await req.json();
   if (!body?.name?.trim()) return Response.json({ error: "name required" }, { status: 400 });
   const id = await createTenant({

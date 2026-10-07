@@ -2,6 +2,7 @@
 import type { ClientSim } from "@/components/store";
 
 import { code, trialBalance } from "@/lib/ledger";
+import { toUsdCents, usd } from "@/lib/accounting";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Money, RequestsTable, Section, TxTable } from "@/components/shared";
@@ -28,6 +29,14 @@ export function Overview({ sim }: { sim: ClientSim }) {
   const balanced = Object.values(tb).every((v) => v === 0);
   const stats = sim.reconStats();
 
+  // Activity over the last 5 minutes, from the request log.
+  const since = Date.now() - 5 * 60_000;
+  const recent = requests.filter((r) => r.status !== "pending" && new Date(r.at).getTime() >= since);
+  const posted = recent.filter((r) => r.status === "posted");
+  const volume = posted.reduce((a, r) => a + (r.amount && r.asset ? toUsdCents(r.amount, r.asset) : 0), 0);
+  const avgMs = posted.length ? Math.round(posted.reduce((a, r) => a + (r.ms ?? 0), 0) / posted.length) : 0;
+  const rejected = recent.length - posted.length;
+
   // Per asset: customer liabilities, platform-owned, in-flight, and total external inflow (@world).
   const assets = Object.keys(tb);
   const rows = assets.map((asset) => {
@@ -53,6 +62,21 @@ export function Overview({ sim }: { sim: ClientSim }) {
           { label: "Reconciliation", value: `${stats.matched}/${stats.total}`, tone: stats.open ? "bad" : "good" },
         ]}
       />
+      <Section title="Last 5 minutes" action={<span className="text-xs text-muted-foreground">{(recent.length / 5).toFixed(1)} requests / min</span>}>
+        <div className="grid grid-cols-2 divide-x lg:grid-cols-4">
+          {[
+            ["Requests", String(recent.length)],
+            ["Volume (USD equiv.)", usd(volume)],
+            ["Avg ledger latency", `${avgMs} ms`],
+            ["Rejected", `${rejected}${recent.length ? ` (${Math.round((rejected / recent.length) * 100)}%)` : ""}`],
+          ].map(([k, v]) => (
+            <div key={k} className="px-4 py-3">
+              <div className="text-xs text-muted-foreground">{k}</div>
+              <div className="font-mono text-base tabular-nums">{v}</div>
+            </div>
+          ))}
+        </div>
+      </Section>
       <Section title="Balances by asset">
         <Table>
           <TableHeader>
@@ -84,7 +108,7 @@ export function Overview({ sim }: { sim: ClientSim }) {
           <RequestsTable requests={requests} limit={8} />
         </Section>
         <Section title="Recent transactions">
-          <TxTable txs={[...ledger.txs].reverse().slice(0, 8)} compact />
+          <TxTable txs={[...ledger.txs].reverse().slice(0, 8)} compact state={sim.s} />
         </Section>
       </div>
     </div>

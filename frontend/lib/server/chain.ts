@@ -14,6 +14,8 @@ import { getStore } from "./store";
 const KEY = process.env.CHAIN_PRIVATE_KEY as Hex | undefined;
 const RPC = process.env.CHAIN_RPC_URL ?? "https://sepolia.base.org";
 const EXPLORER = "https://sepolia.basescan.org";
+// keccak256("Transfer(address,address,uint256)")
+const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 
 const account = KEY ? privateKeyToAccount(KEY, { nonceManager }) : null;
 const pub = createPublicClient({ chain: baseSepolia, transport: http(RPC) });
@@ -81,7 +83,12 @@ export async function chainAdapter(): Promise<ChainAdapter | undefined> {
     async receipt(hash) {
       try {
         const r = await pub.getTransactionReceipt({ hash: hash as Hex });
-        return { status: r.status === "success" ? "success" : "reverted", block: Number(r.blockNumber) };
+        const transfer = r.logs.find((l) => l.address.toLowerCase() === token.toLowerCase() && l.topics[0] === TRANSFER_TOPIC);
+        return {
+          status: r.status === "success" ? "success" : "reverted",
+          block: Number(r.blockNumber),
+          amount: transfer ? Number(BigInt(transfer.data)) : undefined,
+        };
       } catch {
         return { status: "pending" };
       }

@@ -1,3 +1,4 @@
+import { canEdit, viewOnly } from "@/lib/server/access";
 // Every write goes through here: the tenant's Sim runs server-side with real dependencies.
 import { CALLABLE, initialState, type RequestSpec } from "@/lib/sim";
 import { PLAYBOOKS } from "@/lib/scenarios";
@@ -11,6 +12,7 @@ export const maxDuration = 300;
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  if (!(await canEdit())) return viewOnly();
   const body = (await req.json()) as Body;
   try {
     const out = await withTenant(id, async (sim, row) => {

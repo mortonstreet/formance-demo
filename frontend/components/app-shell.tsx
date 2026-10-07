@@ -14,6 +14,9 @@ import {
   LayoutDashboard,
   Loader2,
   Plus,
+  Lock,
+  LockOpen,
+  Scale,
   RotateCcw,
   Sparkles,
   Users,
@@ -54,14 +57,16 @@ import { Customers } from "./views/customers";
 import { Payments } from "./views/payments";
 import { Ledger } from "./views/ledger";
 import { Reconciliation } from "./views/reconciliation";
+import { TieOut } from "./views/tieout";
 import { Playbooks } from "./views/playbooks";
 import { Payroll } from "./views/payroll";
 import { Integrations } from "./views/integrations";
 import { Accounting } from "./views/accounting";
 import { NewClientSheet } from "./views/new-client";
+import { UnlockDialog } from "./unlock-dialog";
 import { cn } from "@/lib/utils";
 
-export type View = "overview" | "customers" | "payments" | "ledger" | "reconciliation" | "payroll" | "playbooks" | "integrations" | "accounting";
+export type View = "overview" | "customers" | "payments" | "ledger" | "reconciliation" | "tieout" | "payroll" | "playbooks" | "integrations" | "accounting";
 type NavItem = { id: View; label: string; icon: React.ComponentType };
 const NAV: { group: string; items: NavItem[] }[] = [
   { group: "Application", items: [
@@ -72,6 +77,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
   { group: "Formance", items: [
     { id: "ledger", label: "Ledger", icon: BookOpenText },
     { id: "reconciliation", label: "Reconciliation", icon: GitCompareArrows },
+    { id: "tieout", label: "Tie-out", icon: Scale },
   ] },
   { group: "Workflows", items: [
     { id: "payroll", label: "Payroll", icon: Wallet },
@@ -86,7 +92,9 @@ const ALL: NavItem[] = NAV.flatMap((g) => g.items);
 
 export function AppShell() {
   const lab = useLab();
-  const { sim, remote, reset, busy, traffic, setTraffic, tenants, switchClient, createClient, storeKind, error } = lab;
+  const { sim, remote, reset, busy, traffic, setTraffic, tenants, switchClient, createClient, storeKind, error, access, unlock, lock } = lab;
+  const [unlocking, setUnlocking] = useState(false);
+  const readOnly = !access.canEdit;
   const lastClient = useRef<{ id: string; name: string; segment: string } | null>(null);
   const [view, setView] = useState<View>("overview");
   const [filter, setFilter] = useState("");
@@ -154,7 +162,7 @@ export function AppShell() {
                     </DropdownMenuItem>
                   ))}
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={() => setNewClient(true)}>
+                  <DropdownMenuItem disabled={readOnly} onClick={() => setNewClient(true)}>
                     <Plus /> New client workspace
                   </DropdownMenuItem>
                 </DropdownMenuContent>
@@ -231,7 +239,18 @@ export function AppShell() {
                 <Loader2 className="size-3.5 animate-spin" /> {busy || working ? "Loading workspace" : `${pending} processing`}
               </span>
             )}
-            {sim && (
+            {readOnly ? (
+              <Button size="sm" variant="outline" onClick={() => setUnlocking(true)}>
+                <Lock /> View only
+              </Button>
+            ) : (
+              access.protected && (
+                <Button size="sm" variant="ghost" onClick={() => lock()} title="Lock editing in this browser">
+                  <LockOpen /> Presenter
+                </Button>
+              )
+            )}
+            {sim && !readOnly && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button size="sm" variant="outline">
@@ -274,6 +293,7 @@ export function AppShell() {
               {view === "payments" && <Payments sim={sim} />}
               {view === "ledger" && <Ledger sim={sim} filter={filter} setFilter={setFilter} />}
               {view === "reconciliation" && <Reconciliation sim={sim} />}
+              {view === "tieout" && <TieOut sim={sim} go={go} />}
               {view === "payroll" && <Payroll sim={sim} go={go} />}
               {view === "playbooks" && <Playbooks sim={sim} go={go} />}
               {view === "integrations" && <Integrations sim={sim} />}
@@ -282,6 +302,7 @@ export function AppShell() {
           )}
         </div>
       </SidebarInset>
+      <UnlockDialog open={unlocking} onOpenChange={setUnlocking} onUnlock={unlock} />
       <NewClientSheet open={newClient} onOpenChange={setNewClient} onCreate={(c) => run(() => createClient(c))} />
     </SidebarProvider>
   );

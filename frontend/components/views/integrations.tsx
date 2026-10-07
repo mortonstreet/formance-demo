@@ -94,6 +94,56 @@ function ChainPanel() {
   );
 }
 
+function FormancePanel({ sim }: { sim: ClientSim }) {
+  const [st, setSt] = useState<{ configured: boolean; stack: string | null; connector: boolean } | null>(null);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    fetch("/api/formance").then((r) => r.json()).then(setSt).catch(() => setSt(null));
+  }, []);
+  const endpoint = typeof window === "undefined" ? "" : `${window.location.origin}/api/connector/${sim.tenantId}`;
+  const r = sim.s.remote;
+  return (
+    <Section title="Formance" action={<span className="text-xs text-muted-foreground">Ledger + Payments</span>}>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead className="pl-4">Component</TableHead>
+            <TableHead>Mode</TableHead>
+            <TableHead>Detail</TableHead>
+            <TableHead className="pr-4 text-right">Action</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          <TableRow>
+            <TableCell className="pl-4 font-medium">Ledger</TableCell>
+            <TableCell><Status s={r.enabled ? "live" : "sandbox"} /></TableCell>
+            <TableCell className="font-mono text-xs">{r.enabled ? `${st?.stack ?? "stack"} · ledger ${r.ledger}` : "Built-in engine (Formance Ledger v2 semantics)"}</TableCell>
+            <TableCell className="pr-4 text-right text-xs text-muted-foreground">{st?.configured ? (r.enabled ? "Committing to Formance" : "Switch in engine menu") : "Set FORMANCE_STACK_URL"}</TableCell>
+          </TableRow>
+          <TableRow>
+            <TableCell className="pl-4 font-medium">Payments · Generic connector</TableCell>
+            <TableCell><Status s={st?.connector ? "live" : "pending"} /></TableCell>
+            <TableCell className="font-mono text-xs">{endpoint}</TableCell>
+            <TableCell className="pr-4 text-right">
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={async () => {
+                  await navigator.clipboard.writeText(endpoint).catch(() => undefined);
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 1500);
+                }}
+              >
+                {copied ? "Copied" : "Copy endpoint"}
+              </Button>
+            </TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>
+    </Section>
+  );
+}
+
 type QboStatus = { configured: boolean; connected: boolean; environment: string; realmId?: string; company?: string; error?: string };
 
 const KIND: Record<string, string> = { psp: "Payment processor", bank: "Bank", chain: "Blockchain · testnet", card: "Card network" };
@@ -177,6 +227,8 @@ export function Integrations({ sim }: { sim: ClientSim }) {
 
   return (
     <div className="flex flex-col gap-4">
+      <FormancePanel sim={sim} />
+
       <Section title="Payroll" action={<span className="text-xs text-muted-foreground">Source of payroll runs</span>}>
         <Table>{head}<TableBody>{rows("payroll")}</TableBody></Table>
       </Section>

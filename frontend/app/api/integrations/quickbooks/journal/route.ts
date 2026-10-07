@@ -1,7 +1,9 @@
+import { canEdit, viewOnly } from "@/lib/server/access";
 import type { JournalLine } from "@/lib/accounting";
 import { createJournalEntry, session } from "@/lib/server/quickbooks";
 
 export async function POST(req: Request) {
+  if (!(await canEdit())) return viewOnly();
   const s = await session().catch(() => null);
   if (!s) return Response.json({ error: "QuickBooks is not connected" }, { status: 401 });
   const body = (await req.json()) as { docNumber: string; privateNote: string; lines: JournalLine[] };

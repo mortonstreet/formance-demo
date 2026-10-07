@@ -153,7 +153,7 @@ export interface LedgerRemote {
   createTransaction(ledger: string, input: L.TxInput): Promise<string>;
   revert(ledger: string, id: string): Promise<string>;
 }
-export type ChainReceipt = { status: "pending" | "success" | "reverted"; block?: number };
+export type ChainReceipt = { status: "pending" | "success" | "reverted"; block?: number; amount?: number };
 export interface ChainAdapter {
   live: boolean;
   network: string;
@@ -726,6 +726,8 @@ export class Sim {
           continue;
         }
         r.chain.block = rc.block!;
+        // The chain is the provider of record: what the Transfer event says is what was observed.
+        if (rc.amount !== undefined) r.amount = rc.amount;
         r.chain.confirmations = this.s.block - rc.block! + 1;
         if (r.chain.confirmations < CHAIN_CONFIRMATIONS) continue;
         if (r.kind === "pay-in") {
@@ -1029,6 +1031,7 @@ export class Sim {
   }
 
   /* ---------- sample traffic ---------- */
+  /** Traffic shaped by the client's business model, so a custody bank doesn't look like a neobank. */
   randomSpec(): RequestSpec | null {
     const users = this.s.users;
     if (!users.length) return null;
@@ -1036,21 +1039,33 @@ export class Sim {
     const u = pick(users);
     const other = users.length > 1 ? pick(users.filter((x) => x.id !== u.id)) : u;
     const amt = (lo: number, hi: number) => Math.round((lo + Math.random() * (hi - lo)) * 100) / 100;
-    const merchants = ["Uber", "Lufthansa", "AWS", "Notion", "Airbnb", "Starbucks", "Apple"];
-    const options: (() => RequestSpec)[] = [
-      () => { const a = amt(200, 5000); return { customerId: u.id, op: "Deposit", amount: L.toMinor(a, USD), asset: USD, rail: "Stripe", call: call("deposit", u.id, "stripe", USD, a) }; },
-      () => { const a = amt(500, 8000); return { customerId: u.id, op: "Deposit", amount: L.toMinor(a, USDC), asset: USDC, rail: "Base Sepolia", call: call("deposit", u.id, "base-sepolia", USDC, a) }; },
-      () => { const a = amt(20, 900); return { customerId: u.id, op: `Transfer → ${other.name}`, amount: L.toMinor(a, USD), asset: USD, rail: "Ledger", call: call("send", u.id, other.id, USD, a) }; },
-      () => { const a = amt(100, 1500); return { customerId: u.id, op: "Convert → USDC", amount: L.toMinor(a, USD), asset: USD, rail: "Ledger", call: call("convert", u.id, USD, USDC, a) }; },
-      () => { const a = amt(8, 400); const m = pick(merchants); return { customerId: u.id, op: `Card auth · ${m}`, amount: L.toMinor(a, USD), asset: USD, rail: "Visa", call: call("authorize", u.id, m, a) }; },
-      () => { const a = amt(50, 1200); return { customerId: u.id, op: "Withdraw", amount: L.toMinor(a, USDC), asset: USDC, rail: "Base Sepolia", call: call("withdraw", u.id, "base-sepolia", USDC, a, "0x" + hex(40)) }; },
-    ];
+    const business = u.type === "business";
+    const merchants = business ? ["AWS", "Google Cloud", "Datadog", "Salesforce", "Lufthansa", "WeWork"] : ["Uber", "Starbucks", "Airbnb", "Apple", "Spotify", "Lyft"];
+    const scale = business ? 8 : 1;
+    const ops: Record<string, () => RequestSpec> = {
+      wireIn: () => { const a = amt(2_000, 25_000) * scale; return { customerId: u.id, op: business ? "Wire in" : "Deposit", amount: L.toMinor(a, USD), asset: USD, rail: "Partner Bank · ACH", call: call("deposit", u.id, "ach", USD, a) }; },
+      cardIn: () => { const a = amt(100, 3_000); return { customerId: u.id, op: "Deposit", amount: L.toMinor(a, USD), asset: USD, rail: "Stripe", call: call("deposit", u.id, "stripe", USD, a) }; },
+      chainIn: () => { const a = amt(250, 6_000) * scale; return { customerId: u.id, op: "USDC deposit", amount: L.toMinor(a, USDC), asset: USDC, rail: "Base Sepolia", call: call("deposit", u.id, "base-sepolia", USDC, a) }; },
+      chainOut: () => { const a = amt(50, 1_500) * scale; return { customerId: u.id, op: "USDC withdrawal", amount: L.toMinor(a, USDC), asset: USDC, rail: "Base Sepolia", call: call("withdraw", u.id, "base-sepolia", USDC, a, "0x" + hex(40)) }; },
+      p2p: () => { const a = amt(20, 900) * scale; return { customerId: u.id, op: `Transfer → ${other.name}`, amount: L.toMinor(a, USD), asset: USD, rail: "Ledger", call: call("send", u.id, other.id, USD, a) }; },
+      toUsdc: () => { const a = amt(100, 2_000) * scale; return { customerId: u.id, op: "Convert → USDC", amount: L.toMinor(a, USD), asset: USD, rail: "Ledger", call: call("convert", u.id, USD, USDC, a) }; },
+      card: () => { const a = amt(6, business ? 2_500 : 180); const m = pick(merchants); return { customerId: u.id, op: `Card auth · ${m}`, amount: L.toMinor(a, USD), asset: USD, rail: "Visa", call: call("authorize", u.id, m, a) }; },
+    };
+    const PROFILES: Record<string, [keyof typeof ops, number][]> = {
+      cards: [["card", 40], ["cardIn", 20], ["wireIn", 10], ["p2p", 20], ["toUsdc", 5], ["chainOut", 5]],
+      stablecoin: [["chainIn", 25], ["chainOut", 25], ["toUsdc", 20], ["wireIn", 15], ["p2p", 10], ["card", 5]],
+      custody: [["wireIn", 30], ["chainIn", 25], ["chainOut", 20], ["toUsdc", 15], ["p2p", 10]],
+    };
+    const id = this.s.client.playbookId ?? "";
+    const profile = PROFILES[["koho", "reap"].includes(id) ? "cards" : ["custodia", "crypto-finance"].includes(id) ? "custody" : "stablecoin"];
     const open = this.s.holds.filter((h) => h.status === "AUTHORIZED");
-    if (open.length && Math.random() < 0.3) {
+    if (open.length && Math.random() < (profile === PROFILES.cards ? 0.35 : 0.2)) {
       const h = pick(open);
       return { customerId: h.userId, op: `Settle · ${h.merchant}`, amount: h.amount, asset: USD, rail: "Visa", call: call("settle", h.id) };
     }
-    return pick(options)();
+    let r = Math.random() * profile.reduce((a, [, w]) => a + w, 0);
+    for (const [k, w] of profile) if ((r -= w) <= 0) return ops[k]();
+    return ops.p2p();
   }
 
   /* ---------- scenario runner (P1 account playbooks) ---------- */
@@ -1085,6 +1100,15 @@ export type ScenarioStep = {
   postings: L.Posting[];
   external?: { provider: string; kind: string; asset: string; amount: number; account?: string };
 };
+
+/** Confirmations for a chain record: real (from receipts) or simulated (block distance), with the target. */
+export function confirmations(r: ProviderRecord, block: number): { n: number; of: number } | null {
+  if (!r.chain) return null;
+  if (r.chain.live) return { n: r.chain.confirmations ?? 0, of: CHAIN_CONFIRMATIONS };
+  const of = r.settleAtBlock ? r.settleAtBlock - r.chain.block + 1 : 1;
+  const n = r.status === "pending" ? Math.max(0, Math.min(of - 1, block - r.chain.block + 1)) : of;
+  return { n, of };
+}
 
 export function short(ref: string) {
   return ref.length > 16 ? `${ref.slice(0, 8)}…${ref.slice(-4)}` : ref;

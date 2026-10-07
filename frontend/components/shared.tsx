@@ -3,7 +3,7 @@
 import { Fragment, useState } from "react";
 import { ChevronRight, Loader2 } from "lucide-react";
 import { code, formatAmount, toNumscript, type Posting, type Tx } from "@/lib/ledger";
-import type { Request } from "@/lib/sim";
+import { confirmations, type Request, type SimState } from "@/lib/sim";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -167,7 +167,7 @@ export function PostingsTable({ postings }: { postings: Posting[] }) {
   );
 }
 
-export function TxTable({ txs, onRevert, compact }: { txs: Tx[]; onRevert?: (id: number) => void; compact?: boolean }) {
+export function TxTable({ txs, onRevert, compact, state }: { txs: Tx[]; onRevert?: (id: number) => void; compact?: boolean; state?: SimState }) {
   const [open, setOpen] = useState<number | null>(null);
   const cols = compact ? 6 : 8;
   return (
@@ -216,12 +216,12 @@ export function TxTable({ txs, onRevert, compact }: { txs: Tx[]; onRevert?: (id:
               {isOpen && (
                 <TableRow className="bg-muted/30 hover:bg-muted/30">
                   <TableCell colSpan={cols} className="p-0">
-                    <div className="grid gap-0 border-y md:grid-cols-[1fr_320px]">
+                    <div className="grid gap-0 border-y md:grid-cols-[1fr_440px]">
                       <div className="md:border-r">
                         <PostingsTable postings={tx.postings} />
                       </div>
                       <div className="space-y-3 p-3">
-                        <pre className="max-h-48 overflow-auto rounded-md border bg-background p-2 font-mono text-[11px] leading-relaxed">{toNumscript(tx.postings)}</pre>
+                        {state && <Trace tx={tx} s={state} />}
                         <div className="grid grid-cols-[90px_1fr] gap-x-2 gap-y-1 text-xs">
                           {Object.entries(tx.metadata).map(([k, v]) => (
                             <Fragment key={k}>
@@ -240,6 +240,10 @@ export function TxTable({ txs, onRevert, compact }: { txs: Tx[]; onRevert?: (id:
                             </>
                           )}
                         </div>
+                        <details>
+                          <summary className="cursor-pointer text-xs text-muted-foreground">Numscript</summary>
+                          <pre className="mt-2 max-h-48 overflow-auto rounded-md border bg-background p-2 font-mono text-[11px] leading-relaxed">{toNumscript(tx.postings)}</pre>
+                        </details>
                         {onRevert && !tx.reverted && !reverts && (
                           <button className="text-xs font-medium text-red-600 hover:underline" onClick={() => onRevert(tx.id)}>
                             Revert transaction
@@ -255,5 +259,46 @@ export function TxTable({ txs, onRevert, compact }: { txs: Tx[]; onRevert?: (id:
         })}
       </TableBody>
     </Table>
+  );
+}
+
+/** Where a ledger transaction came from and where it went: request → ledger → rail/chain → GL. */
+function Trace({ tx, s }: { tx: Tx; s: SimState }) {
+  const req = s.requests.find((r) => r.txIds.includes(tx.id));
+  const ref = tx.metadata.provider_ref ?? tx.reference?.replace(/:settled$/, "");
+  const rec = ref ? s.records.find((r) => r.ref === ref) : undefined;
+  const conf = rec ? confirmations(rec, s.block) : null;
+  const exc = ref ? s.exceptions.find((e) => e.ref === ref) : undefined;
+  const j = s.journals.find((x) => x.txIds.includes(tx.id));
+  const steps: [string, React.ReactNode, string][] = [
+    ["Request", req ? `${req.op} · ${req.ms ?? 0} ms` : "System / workflow", req ? "posted" : "done"],
+    ["Ledger", `#${tx.id}${tx.remoteId ? ` · Formance ${tx.remoteId}` : ""}`, tx.reverted ? "reverted" : "posted"],
+    [
+      rec?.chain ? "Chain" : "Rail",
+      rec ? (
+        rec.chain?.url ? (
+          <a href={rec.chain.url} target="_blank" rel="noreferrer" className="font-mono text-sky-700 hover:underline">{short(rec.ref)} ↗</a>
+        ) : (
+          `${rec.providerName} · ${short(rec.ref)}${conf ? ` · ${conf.n}/${conf.of}` : ""}`
+        )
+      ) : (
+        "Internal, no external leg"
+      ),
+      rec ? rec.status : "done",
+    ],
+    ["Reconciliation", exc ? `${exc.type.replaceAll("_", " ").toLowerCase()}` : rec ? "Matched by reference" : "n/a", exc ? exc.status.toLowerCase() : rec ? "settled" : "done"],
+    ["General ledger", j ? `${j.id}${j.externalId ? ` · ${j.externalId}` : ""}` : "Not yet posted", j ? j.status : "draft"],
+  ];
+  return (
+    <ol className="grid gap-1.5 rounded-[8px] border bg-background p-2.5">
+      {steps.map(([label, detail, st], i) => (
+        <li key={label} className="grid grid-cols-[14px_96px_1fr_auto] items-center gap-2 text-xs">
+          <span className={cn("size-2 rounded-full", ["open", "rejected", "dropped", "failed"].includes(st) ? "bg-red-500" : st === "pending" || st === "draft" ? "bg-amber-400" : "bg-emerald-500")} />
+          <span className="text-muted-foreground">{i + 1}. {label}</span>
+          <span className="truncate">{detail}</span>
+          <Status s={st} loading={st === "pending"} />
+        </li>
+      ))}
+    </ol>
   );
 }

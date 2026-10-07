@@ -61,7 +61,7 @@ export function Ledger({ sim, filter, setFilter }: { sim: ClientSim; filter: str
 
       <TabsContent value="transactions">
         <Section title="Transactions" action={<span className="text-xs text-muted-foreground">{txs.length}</span>}>
-          <TxTable txs={txs} onRevert={revert} />
+          <TxTable txs={txs} onRevert={revert} state={sim.s} />
         </Section>
       </TabsContent>
 

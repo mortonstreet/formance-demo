@@ -14,6 +14,7 @@ const CURRENT = "formance-lab:tenant";
  */
 export class ClientSim extends Sim {
   version = 0;
+  onError?: (message: string) => void;
   private optimistic: Request[] = [];
 
   constructor(public tenantId: string, state: SimState, version: number) {
@@ -32,7 +33,11 @@ export class ClientSim extends Sim {
   async cmd<T = unknown>(body: Record<string, unknown>): Promise<T> {
     const res = await fetch(`/api/t/${this.tenantId}/cmd`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const json = await res.json();
-    if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
+    if (!res.ok) {
+      const message = json.error ?? `HTTP ${res.status}`;
+      this.onError?.(message);
+      throw new Error(message);
+    }
     this.adopt(json.state, json.version);
     return json.result as T;
   }
@@ -76,16 +81,16 @@ export class ClientSim extends Sim {
     return this.cmd<User>({ type: "createUser", name, opts });
   }
   override connect(id: string, status: "mock" | "live", account?: string, accountId?: string) {
-    void this.cmd({ type: "connect", id, status, account, accountId });
+    void this.cmd({ type: "connect", id, status, account, accountId }).catch(() => undefined);
   }
   override disconnect(id: string) {
-    void this.cmd({ type: "disconnect", id });
+    void this.cmd({ type: "disconnect", id }).catch(() => undefined);
   }
   setProvider(id: string, enabled: boolean) {
     return this.cmd({ type: "setProvider", id, enabled });
   }
   override syncDirectory(employerId: string) {
-    void this.cmd({ type: "syncDirectory", employerId });
+    void this.cmd({ type: "syncDirectory", employerId }).catch(() => undefined);
   }
   setEmployeePayout(employerId: string, employeeId: string, payout: "USDC" | "USD") {
     return this.cmd({ type: "setEmployeePayout", employerId, employeeId, payout });
@@ -123,6 +128,23 @@ export function useLab() {
   const [storeKind, setStoreKind] = useState<"supabase" | "memory">("memory");
   const [remote, setRemote] = useState<RemoteStatus>({ configured: false, stack: null, prefix: "demo" });
   const [error, setError] = useState<string | null>(null);
+  const [access, setAccess] = useState<{ protected: boolean; canEdit: boolean }>({ protected: false, canEdit: true });
+
+  const refreshAccess = useCallback(async () => {
+    const a = await fetch("/api/access").then((r) => r.json()).catch(() => null);
+    if (a) setAccess(a);
+  }, []);
+
+  async function unlock(key: string) {
+    const r = await fetch("/api/access", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key }) });
+    await refreshAccess();
+    return r.ok;
+  }
+  async function lock() {
+    await fetch("/api/access", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "lock" }) });
+    setTraffic(false);
+    await refreshAccess();
+  }
 
   const open = useCallback(async (id: string) => {
     setBusy(true);
@@ -133,6 +155,10 @@ export function useLab() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "Could not load workspace");
       ref.current = new ClientSim(id, json.state, json.version);
+      ref.current.onError = (m) => {
+        setError(m);
+        setTimeout(() => setError((cur) => (cur === m ? null : cur)), 4000);
+      };
       try {
         localStorage.setItem(CURRENT, id);
       } catch {
@@ -158,6 +184,15 @@ export function useLab() {
 
   useEffect(() => {
     (async () => {
+      // Presenter links carry ?key=…; exchange it for an httpOnly cookie and strip it from the URL.
+      const url = new URL(window.location.href);
+      const key = url.searchParams.get("key");
+      if (key) {
+        url.searchParams.delete("key");
+        window.history.replaceState(null, "", url);
+        await fetch("/api/access", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key }) });
+      }
+      await refreshAccess();
       const list = await refreshTenants();
       let saved: string | null = null;
       try {
@@ -170,7 +205,7 @@ export function useLab() {
       await open(id);
     })();
     fetch("/api/formance").then((r) => r.json()).then(setRemote).catch(() => undefined);
-  }, [open, refreshTenants]);
+  }, [open, refreshTenants, refreshAccess]);
 
   // Live feed: poll for changes made by commands, the chain clock, or other viewers.
   useEffect(() => {
@@ -227,5 +262,5 @@ export function useLab() {
     setBusy(false);
   }
 
-  return { sim: busy ? null : sim, busy, error, remote, storeKind, tenants, traffic, setTraffic, switchClient: open, createClient, reset };
+  return { sim: busy ? null : sim, busy, error, remote, storeKind, tenants, traffic, setTraffic, switchClient: open, createClient, reset, access, unlock, lock };
 }

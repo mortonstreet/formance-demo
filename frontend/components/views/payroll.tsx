@@ -5,7 +5,7 @@ import { Fragment, useState } from "react";
 import { ChevronRight, ExternalLink, Loader2, Play, RefreshCw } from "lucide-react";
 import { formatAmount } from "@/lib/ledger";
 import { INTEGRATIONS } from "@/lib/clients";
-import { PAYROLL_FEE, USD, type Sim } from "@/lib/sim";
+import { confirmations, PAYROLL_FEE, USD } from "@/lib/sim";
 import type { View } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -215,7 +215,7 @@ export function Payroll({ sim, go }: { sim: ClientSim; go: (v: View, filter?: st
                               <TableBody>
                                 {run.lines.map((l, i) => {
                                   const r = recs[i];
-                                  const conf = r?.chain ? (r.chain.live ? r.chain.confirmations ?? 0 : Math.min(3, Math.max(0, block - r.chain.block + 1))) : null;
+                                  const conf = r ? confirmations(r, block) : null;
                                   return (
                                     <TableRow key={l.employeeId}>
                                       <TableCell className="pl-4">{l.name}</TableCell>
@@ -228,7 +228,7 @@ export function Payroll({ sim, go }: { sim: ClientSim; go: (v: View, filter?: st
                                         {r ? (
                                           <span className="flex items-center gap-2">
                                             <Status s={r.status} loading={r.status === "pending"} />
-                                            {conf !== null && r.status === "pending" && <span className="font-mono text-xs text-muted-foreground">{r.chain?.live ? `${conf} conf` : `${conf}/3`}</span>}
+                                            {conf && r.status === "pending" && <span className="font-mono text-xs text-muted-foreground">{conf.n}/{conf.of}</span>}
                                           </span>
                                         ) : (
                                           <span className="text-xs text-muted-foreground">queued</span>

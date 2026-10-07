@@ -70,6 +70,21 @@ ClientSim (read helpers)  ──commands──▶  /api/t/[id]/cmd   ─┐
 | `CHAIN_RPC_URL` | Optional, defaults to `https://sepolia.base.org` |
 | `FORMANCE_STACK_URL`, `FORMANCE_CLIENT_ID`, `FORMANCE_CLIENT_SECRET` | Optional live Formance stack |
 | `QBO_CLIENT_ID`, `QBO_CLIENT_SECRET` | Optional live QuickBooks Online |
+| `DEMO_EDIT_KEY` | Presenter key. Everyone can view; only holders can change data (`/?key=…` link or the View only button) |
+| `CONNECTOR_API_KEY` | Bearer key for the Formance Generic connector endpoint |
+
+### Formance Payments Generic connector
+
+`/api/connector/<tenant>` implements Formance's Generic connector API (`accounts`, `accounts/{id}/balances`,
+`beneficiaries`, `transactions`; spec in `formancehq/payments` `ce/plugins/generic/client/generic-openapi.yaml`).
+Install the Generic connector on a Formance stack with that endpoint and `CONNECTOR_API_KEY`, and Formance Payments
+polls the workspace's rails, including Base Sepolia transfers with tx hashes in metadata, like any PSP.
+
+### Tie-out
+
+Formance → Tie-out lists every external movement with its ledger transaction, rail or chain reference (on-chain amount
+read from the token's Transfer event when live), and the journal entry it was posted in. Breaks can be injected and
+are resolved in Reconciliation.
 
 ### Testnet
 

@@ -2,7 +2,7 @@
 import type { ClientSim } from "@/components/store";
 
 import { useState } from "react";
-import { acct, call, INTERCHANGE, USD, type Hold } from "@/lib/sim";
+import { acct, call, confirmations, INTERCHANGE, USD, type Hold } from "@/lib/sim";
 import { formatAmount } from "@/lib/ledger";
 import { ConfirmDialog, type ConfirmRequest } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
@@ -120,7 +120,7 @@ export function Payments({ sim }: { sim: ClientSim }) {
             <TableBody>
               {transfers.length === 0 && <Empty cols={8} text="No transfers" />}
               {transfers.map((r) => {
-                const conf = r.chain ? (r.chain.live ? r.chain.confirmations ?? 0 : Math.max(0, block - r.chain.block + 1)) : null;
+                const conf = confirmations(r, block);
                 return (
                   <TableRow key={r.id}>
                     <TableCell className="pl-4 font-mono text-xs">
@@ -131,7 +131,7 @@ export function Payments({ sim }: { sim: ClientSim }) {
                     <TableCell className="text-muted-foreground">{r.kind}</TableCell>
                     <TableCell>{owner(r.account)}</TableCell>
                     <TableCell className="text-right"><Money v={r.amount} asset={r.asset} /></TableCell>
-                    <TableCell className="font-mono text-xs">{conf === null ? "—" : r.chain?.live ? `${conf}` : r.status === "pending" ? `${Math.min(conf, 3)}/3` : r.status === "dropped" ? "0" : "3/3"}</TableCell>
+                    <TableCell className="font-mono text-xs">{!conf ? "—" : r.status === "dropped" ? "0" : `${conf.n}/${conf.of}`}</TableCell>
                     <TableCell className="pr-4"><Status s={r.status} loading={r.status === "pending"} /></TableCell>
                   </TableRow>
                 );
