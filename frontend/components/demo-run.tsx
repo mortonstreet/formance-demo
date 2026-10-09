@@ -1,13 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Crosshair, Loader2, Maximize2, Play, RotateCcw, Square } from "lucide-react";
+import { Crosshair, Loader2, Maximize2, Play, RotateCcw, Sparkles, Square } from "lucide-react";
 import { pinRequest } from "@/components/flow";
 import { TxDetail } from "@/components/tx-detail";
 import { Status } from "@/components/shared";
 import type { ClientSim } from "@/components/store";
-import { toMinor } from "@/lib/ledger";
-import { call, USD, USDC } from "@/lib/sim";
+import { toMinor, trialBalance, verifyChain } from "@/lib/ledger";
+import { call, USD, USDC, type Request } from "@/lib/sim";
+import { toUsdCents, usd } from "@/lib/accounting";
+import { INTEGRATIONS } from "@/lib/clients";
+import { Brief, contextFor, isRevenue } from "@/components/narrative";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -160,7 +163,10 @@ export function DemoRun({ sim, onReset, go }: { sim: ClientSim; onReset: () => P
             return (
               <li key={i} className={cn("flex items-center gap-2 border-b px-4 py-2 text-sm sm:border-r", st.state === "queued" && "opacity-45", st.state === "running" && "bg-amber-50/60")}>
                 <span className="w-5 shrink-0 font-mono text-xs text-muted-foreground">{i + 1}</span>
-                <span className="min-w-0 flex-1 truncate" title={st.label}>{st.label}</span>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate" title={st.label}>{st.label}</div>
+                  {st.state === "done" && first && reqs.get(first) && <Brief sim={sim} r={reqs.get(first)!} />}
+                </div>
                 {st.state === "running" ? (
                   <Loader2 className="size-3.5 shrink-0 animate-spin text-amber-600" />
                 ) : st.state === "done" ? (
@@ -183,7 +189,86 @@ export function DemoRun({ sim, onReset, go }: { sim: ClientSim; onReset: () => P
           })}
         </ol>
       )}
+      {!running && steps.length > 0 && doneCount === steps.length && <RunRecap sim={sim} steps={steps} />}
       <TxDetail sim={sim} requestId={detail} onClose={() => setDetail(null)} go={go} />
+    </div>
+  );
+}
+
+/* ---------- post-run recap: what the run delivered, in numbers and in business terms ---------- */
+
+function RunRecap({ sim, steps }: { sim: ClientSim; steps: RunStep[] }) {
+  const s = sim.s;
+  const byId = new Map(s.requests.map((r) => [r.id, r]));
+  const reqs = steps.flatMap((st) => st.ids.map((id) => byId.get(id))).filter(Boolean) as Request[];
+  if (!reqs.length) return null;
+  const posted = reqs.filter((r) => r.status === "posted");
+  const blocked = reqs.filter((r) => r.status === "rejected");
+  const ctx = posted.map((r) => contextFor(sim, r));
+  const txs = Array.from(new Map(ctx.flatMap((c) => c.all).map((t) => [t.id, t])).values());
+  const refs = new Set(ctx.map((c) => c.ref).filter(Boolean));
+  const postings = txs.reduce((a, t) => a + t.postings.length, 0);
+  const multi = txs.filter((t) => t.postings.length > 1);
+  const maxLegs = Math.max(0, ...txs.map((t) => t.postings.length));
+  const assets = new Set(txs.flatMap((t) => t.postings.map((p) => p.asset)));
+  const moved = posted.reduce((a, r) => a + (r.amount && r.asset ? toUsdCents(r.amount, r.asset) : 0), 0);
+  const revenue = txs.reduce((a, t) => a + t.postings.reduce((b, p) => b + (isRevenue(p.destination) ? toUsdCents(p.amount, p.asset) : 0) - (isRevenue(p.source) ? toUsdCents(p.amount, p.asset) : 0), 0), 0);
+  const exc = s.exceptions.filter((e) => refs.has(e.ref));
+  const dupes = exc.filter((e) => e.type === "DUPLICATE_PREVENTED");
+  const breaks = exc.filter((e) => e.type !== "DUPLICATE_PREVENTED");
+  const fixed = breaks.filter((e) => e.status === "RESOLVED");
+  const saved = dupes.reduce((a, e) => a + toUsdCents(e.expected, e.asset), 0);
+  const leak = breaks.reduce((a, e) => a + toUsdCents(Math.abs(e.expected - e.observed), e.asset), 0);
+  const balanced = Object.values(trialBalance(s.ledger)).every((v) => v === 0);
+  const intact = verifyChain(s.ledger);
+  const journals = s.journals.filter((j) => j.status === "posted" && j.txIds.some((id) => txs.some((t) => t.id === id)));
+  const gl = journals[0] ? INTEGRATIONS.find((i) => i.id === journals[0].system)?.name ?? "the GL" : null;
+  const avg = posted.length ? Math.round(posted.reduce((a, r) => a + (r.ms ?? 0), 0) / posted.length) : 0;
+  const recon = sim.reconStats();
+  const inflight = ctx.filter((c) => c.main?.metadata.type === "payout" && !c.settle).length;
+
+  const tiles: [string, string, string?][] = [
+    ["Money moved", usd(moved), `${assets.size} assets`],
+    ["Ledger transactions", String(txs.length), `${postings} postings`],
+    ["Revenue captured", usd(revenue), "fees · spread · interchange"],
+    ["Losses prevented", usd(saved + leak), `${dupes.length + breaks.length + blocked.length} incidents`],
+    ["Avg write latency", `${avg} ms`, `${posted.length} requests`],
+    ["Trial balance", balanced ? "Σ = 0" : "Unbalanced", intact ? "hash chain intact" : "chain broken"],
+  ];
+  const points = [
+    `${posted.length} business events turned into ${txs.length} ledger transactions and ${postings} postings across ${assets.size} assets (${[...assets].map((a) => a.split("/")[0]).join(", ")}). Every one is traceable from request to rail to books.`,
+    multi.length > 0 && `${multi.length} multi-leg transactions, up to ${maxLegs} legs each (FX, card settlement, Kraken order, payroll), committed atomically. Not one partial state was possible.`,
+    revenue > 0 && `${usd(revenue)} of platform revenue was recognised at the moment each event happened. There's no month-end billing reconciliation.`,
+    blocked.length > 0 && `${blocked.length} unsafe request${blocked.length > 1 ? "s were" : " was"} refused at write time (e.g. an overdraft). No negative balances and nothing to unwind.`,
+    dupes.length > 0 && `${dupes.length} retried webhook${dupes.length > 1 ? "s" : ""} blocked by idempotency, avoiding ${usd(saved)} in double credits.`,
+    breaks.length > 0 && `${breaks.length} provider break${breaks.length > 1 ? "s" : ""} (${usd(leak)}) caught the second ${breaks.length > 1 ? "they" : "it"} happened, ${fixed.length} resolved with new correcting transactions. History was never edited.`,
+    `Reconciliation: ${recon.matched}/${recon.total} provider records matched automatically${inflight ? `, ${inflight} payout${inflight > 1 ? "s" : ""} still awaiting rail confirmation` : ""}.`,
+    gl ? `${journals.length} journal${journals.length > 1 ? "s" : ""} posted to ${gl}. The books match the ledger without manual entry.` : "Connect an accounting system to push these as journals with no manual entry.",
+    balanced && "The trial balance sums to zero for every asset: money was moved, never created or lost.",
+  ].filter(Boolean) as string[];
+
+  return (
+    <div className="border-t bg-emerald-50/40">
+      <div className="flex items-center gap-2 px-4 pt-3 text-sm font-semibold">
+        <Sparkles className="size-4 text-emerald-600" /> What this run delivered
+      </div>
+      <div className="grid grid-cols-2 gap-px px-4 pt-3 sm:grid-cols-3 xl:grid-cols-6">
+        {tiles.map(([k, v, sub]) => (
+          <div key={k} className="rounded-[6px] border bg-card px-3 py-2">
+            <div className="text-xs text-muted-foreground">{k}</div>
+            <div className={cn("font-mono text-base font-semibold tabular-nums", k === "Trial balance" && (balanced ? "text-emerald-700" : "text-red-600"))}>{v}</div>
+            {sub && <div className="truncate text-[11px] text-muted-foreground">{sub}</div>}
+          </div>
+        ))}
+      </div>
+      <ul className="grid gap-1.5 px-4 py-3 text-sm">
+        {points.map((p, i) => (
+          <li key={i} className="flex gap-2">
+            <span className="mt-2 size-1.5 shrink-0 rounded-full bg-emerald-600" />
+            <span className="leading-5">{p}</span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

@@ -10,6 +10,7 @@ import { confirmations, type Request } from "@/lib/sim";
 import { INTEGRATIONS } from "@/lib/clients";
 import { Button } from "@/components/ui/button";
 import { ChainRef, Money, RequestsTable, Section } from "@/components/shared";
+import { Brief, labelFor, WhatHappened, type Label } from "@/components/narrative";
 import { cn } from "@/lib/utils";
 
 type StageState = "done" | "active" | "idle" | "fail" | "skip";
@@ -150,6 +151,7 @@ export function Pipeline({ sim, r, go, movements = true }: { sim: ClientSim; r: 
           </Fragment>
         ))}
       </div>
+      {r.status !== "pending" && <WhatHappened sim={sim} r={r} />}
       {movements && txIds.length > 0 && <MovementDetail sim={sim} txIds={txIds} go={go} />}
     </div>
   );
@@ -208,45 +210,13 @@ export function LiveFlow({ sim, go, limit = 20, middle }: { sim: ClientSim; go: 
       {middle}
       <TxDetail sim={sim} requestId={detail} onClose={() => setDetail(null)} go={go} />
       <Section title="Live feed" action={<span className="text-xs text-muted-foreground">{reqs.filter((r) => r.status === "pending").length} pending · {reqs.length} total</span>}>
-        <RequestsTable requests={reqs} limit={limit} selectedId={current?.id} onSelect={setSelected} />
+        <RequestsTable requests={reqs} limit={limit} selectedId={current?.id} onSelect={setSelected} describe={(r) => <Brief sim={sim} r={r} />} />
       </Section>
     </div>
   );
 }
 
 /* ---------- money movement: who was debited, who was credited, through which infrastructure ---------- */
-
-type Label = { title: string; sub: string; external?: boolean };
-
-function labelFor(sim: ClientSim, account: string, providerName?: string): Label {
-  const s = sim.s;
-  if (account === "world") return { title: providerName ?? "External", sub: "outside the platform", external: true };
-  const seg = account.split(":");
-  const user = s.users.find((u) => account.startsWith(`users:${u.id}:`));
-  if (user) return { title: user.name, sub: account.endsWith(":card:holds") ? "card holds (pending)" : "customer wallet" };
-  if (seg[0] === "payroll" && seg[1] === "employees") {
-    const emp = s.employers.find((e) => e.id === seg[2]);
-    const person = emp?.employees.find((x) => x.id.replace("_", "-") === seg[3]);
-    return { title: person?.name ?? seg[3], sub: `${emp?.name ?? seg[2]} employee · ${seg[4]?.toUpperCase()}` };
-  }
-  if (seg[0] === "payroll" && seg[1] === "employers") return { title: s.employers.find((e) => e.id === seg[2])?.name ?? seg[2], sub: "employer payroll funds" };
-  const known: Record<string, string> = {
-    "platform:fx:liquidity": "FX liquidity pool",
-    "platform:treasury:operating": "Operating treasury",
-    "payroll:treasury:usdc": "USDC payroll treasury",
-    "payroll:fx:usd": "Payroll FX (USD side)",
-    "payroll:revenue:fees": "Payroll fee revenue",
-    "networks:visa:payable": "Visa settlement payable",
-    "exchanges:kraken:fees": "Kraken trading fees",
-  };
-  if (known[account]) return { title: known[account], sub: "platform" };
-  if (seg[0] === "exchanges") return { title: `Kraken · ${seg[2]?.toUpperCase()} balance`, sub: "exchange account" };
-  if (account.includes(":in-flight")) return { title: `In flight · ${s.providers.find((p) => p.id === seg[2])?.name ?? seg[2]}`, sub: "awaiting rail confirmation" };
-  if (seg[1] === "revenue") return { title: `Revenue · ${seg.slice(2).join(" ")}`, sub: "platform income" };
-  if (seg[1] === "suspense") return { title: "Suspense", sub: `receivable from ${seg[2]}` };
-  if (seg[1] === "expenses") return { title: `Expense · ${seg.slice(2).join(" ")}`, sub: "platform cost" };
-  return { title: seg.slice(-2).join(" · "), sub: seg[0] };
-}
 
 function AccountCell({ l, account }: { l: Label; account: string }) {
   return (
@@ -304,7 +274,7 @@ export function MovementDetail({ sim, txIds, go }: { sim: ClientSim; txIds: numb
     <div className="border-t">
       <div className="border-b">
         <div className="flex items-center justify-between px-4 pt-3 pb-1 text-xs text-muted-foreground">
-          <span>Movements · debit → credit</span>
+          <span>Ledger postings · from → to</span>
           <button className="hover:underline" onClick={() => go("ledger", `#${txIds[0]}`)}>Open in ledger →</button>
         </div>
         <div className="divide-y">

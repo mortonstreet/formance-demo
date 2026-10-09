@@ -102,7 +102,7 @@ export function short(ref?: string) {
   return ref.length > 18 ? `${ref.slice(0, 10)}…${ref.slice(-4)}` : ref;
 }
 
-export function RequestsTable({ requests, limit = 50, selectedId, onSelect }: { requests: Request[]; limit?: number; selectedId?: string; onSelect?: (id: string) => void }) {
+export function RequestsTable({ requests, limit = 50, selectedId, onSelect, describe }: { requests: Request[]; limit?: number; selectedId?: string; onSelect?: (id: string) => void; describe?: (r: Request) => React.ReactNode }) {
   return (
     <Table>
       <TableHeader>
@@ -130,7 +130,10 @@ export function RequestsTable({ requests, limit = 50, selectedId, onSelect }: { 
             <TableCell className="pl-4 font-mono text-xs text-muted-foreground">{r.id}</TableCell>
             <TableCell className="font-mono text-xs text-muted-foreground">{time(r.at)}</TableCell>
             <TableCell>{r.customer}</TableCell>
-            <TableCell>{r.op}</TableCell>
+            <TableCell className={cn(describe && "max-w-80")}>
+              {r.op}
+              {describe?.(r)}
+            </TableCell>
             <TableCell className="text-muted-foreground">{r.rail ?? "—"}</TableCell>
             <TableCell className="text-right">{r.amount !== undefined && r.asset ? <Money v={r.amount} asset={r.asset} /> : "—"}</TableCell>
             <TableCell>
